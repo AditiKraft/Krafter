@@ -90,6 +90,12 @@ User email/username and role-name unique indexes retain soft-deleted identifiers
 - `TwoFactorCleanup` deliberately uses untracked `ExecuteDeleteAsync` only for expired challenges/consumed recovery rows. Tracked deletes still follow the existing soft-delete rules.
 - Real PostgreSQL tests require a dedicated `KRAFTER_TEST_POSTGRES` database. EF InMemory tests do not establish concurrency guarantees.
 
+## Passkey persistence
+
+- `ApplicationDbContext` maps the native Identity passkey entity and its JSON data explicitly. The migrator and runtime use the same model. Credential IDs are globally unique, and reads follow the owning user's tenant and soft-delete filter.
+- Use `PasskeyCeremonies.AddRegistration` for an insert-only registration. Update or revoke an existing credential under the account transaction lock. Revocation physically deletes the credential and its owned data.
+- `AuthTransactionStore` shares the existing `GoogleLoginTransactions` table. Each WebAuthn operation has a separate Data Protection purpose and a browser proof. Registration also binds the user, session and authentication version.
+
 ---
 Last Updated: 2026-11-08
 Verified Against: src/AditiKraft.Krafter.Backend/Infrastructure/Persistence/ApplicationDbContext.cs, src/AditiKraft.Krafter.Backend/Infrastructure/Persistence/TenantDbContext.cs, src/AditiKraft.Krafter.Backend/Infrastructure/Persistence/ModelBuilderExtensions.cs, src/AditiKraft.Krafter.Backend/Features/Users/Common/UserService.cs, src/AditiKraft.Krafter.Backend.Migrator/Program.cs, src/AditiKraft.Krafter.Backend.Migrator/ApiDbInitializer.cs, aspire/AditiKraft.Krafter.Aspire.AppHost/Program.cs

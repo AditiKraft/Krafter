@@ -39,6 +39,15 @@ public static class RefitServiceExtensions
             .AddHttpMessageHandler(sp => new RefitTenantHandler(sp.GetRequiredService<TenantIdentifier>(), true, sp.GetService<IHttpContextAccessor>()))
             .AddHttpMessageHandler<RefitAuthHandler>();
 
+        services.AddRefitClient<IPasskeyApi>(refitSettings)
+            .ConfigureHttpClient(c => c.BaseAddress = new Uri(placeholderUrl))
+            .AddHttpMessageHandler(sp => new RefitTenantHandler(sp.GetRequiredService<TenantIdentifier>(), true, sp.GetService<IHttpContextAccessor>()))
+            .AddHttpMessageHandler<RefitAuthHandler>();
+
+        services.AddRefitClient<IPasskeyLoginApi>(refitSettings)
+            .ConfigureHttpClient(c => c.BaseAddress = new Uri(placeholderUrl))
+            .AddHttpMessageHandler(sp => new RefitTenantHandler(sp.GetRequiredService<TenantIdentifier>(), true, sp.GetService<IHttpContextAccessor>()));
+
         // Register authenticated API clients pointing to AditiKraft.Krafter.Backend directly
         // URL is rewritten by RefitTenantHandler to tenant-specific backendUrl
         services.AddRefitClient<IUsersApi>(refitSettings)

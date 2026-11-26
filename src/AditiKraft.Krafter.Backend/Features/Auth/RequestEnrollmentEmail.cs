@@ -23,8 +23,8 @@ public sealed class RequestEnrollmentEmail
             var delivery = result.Data;
             try
             {
-                await email.SendEmailAsync(delivery.Address, "Verify authenticator setup",
-                    $"Your authenticator setup code is <strong>{delivery.Code}</strong>. It expires at {delivery.Challenge.ExpiresAt.UtcDateTime.ToString("u", System.Globalization.CultureInfo.InvariantCulture)} (UTC). " +
+                await email.SendEmailAsync(delivery.Address, "Verify a sign-in method change",
+                    $"Your code to set up an authenticator or manage a passkey is <strong>{delivery.Code}</strong>. It expires at {delivery.Challenge.ExpiresAt.UtcDateTime.ToString("u", System.Globalization.CultureInfo.InvariantCulture)} (UTC). " +
                     "Enter it in the account settings tab where you requested it. If you did not request it, ignore this email.", cancellationToken);
             }
             catch (Exception exception) when (exception is SmtpException or FormatException or InvalidOperationException)

@@ -19,6 +19,7 @@ public class AuthCookieMiddleware(RequestDelegate next)
 {
     private static readonly HashSet<string> AuthPaths = new(StringComparer.OrdinalIgnoreCase)
     {
+        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}",
@@ -32,7 +33,8 @@ public class AuthCookieMiddleware(RequestDelegate next)
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!IsAuthTokenEndpoint(context.Request))
+        string path = context.Request.Path.Value?.TrimEnd('/') ?? string.Empty;
+        if (!HttpMethods.IsPost(context.Request.Method) || !AuthPaths.Contains(path))
         {
             await next(context);
             return;
@@ -56,8 +58,9 @@ public class AuthCookieMiddleware(RequestDelegate next)
             {
                 try
                 {
-                    bool primary = context.Request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}", StringComparison.OrdinalIgnoreCase) ||
-                        context.Request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}", StringComparison.OrdinalIgnoreCase);
+                    bool primary = path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login", StringComparison.OrdinalIgnoreCase) ||
+                        path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}", StringComparison.OrdinalIgnoreCase) ||
+                        path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}", StringComparison.OrdinalIgnoreCase);
                     TokenResponse? completed;
                     if (primary)
                     {
@@ -90,15 +93,5 @@ public class AuthCookieMiddleware(RequestDelegate next)
             await buffer.CopyToAsync(originalBody);
             context.Response.Body = originalBody;
         }
-    }
-
-    private static bool IsAuthTokenEndpoint(HttpRequest request)
-    {
-        if (!HttpMethods.IsPost(request.Method))
-        {
-            return false;
-        }
-
-        return AuthPaths.Contains(request.Path.Value ?? string.Empty);
     }
 }

@@ -111,7 +111,7 @@ public sealed class TwoFactorService(
         return await StartLoginAsync(user, ip, "google", primaryTime, cancellationToken);
     }, cancellationToken);
 
-    private async Task<Response<LoginResponse>> StartLoginAsync(ApplicationUser user, string ip, string method,
+    internal async Task<Response<LoginResponse>> StartLoginAsync(ApplicationUser user, string ip, string method,
         DateTimeOffset primaryTime, CancellationToken cancellationToken)
     {
         if (!user.TwoFactorEnabled)
@@ -410,7 +410,7 @@ public sealed class TwoFactorService(
         return Response<RecoveryCodesResponse>.Success(new(codes));
     }, cancellationToken);
 
-    private async Task<bool> ValidateManagementSessionAsync(ApplicationUser user, ClaimsPrincipal principal, CancellationToken cancellationToken)
+    internal async Task<bool> ValidateManagementSessionAsync(ApplicationUser user, ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         // Middleware may have authenticated this request before another transition revoked it.
         // Recheck its original claims against the state reloaded under the account lock.
@@ -419,7 +419,7 @@ public sealed class TwoFactorService(
             await sessions.ValidateAsync(principal, cancellationToken);
     }
 
-    private async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal, CancellationToken cancellationToken)
+    internal async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         if (user.TwoFactorEnabled)
         {
@@ -532,7 +532,7 @@ public sealed class TwoFactorService(
         return codes;
     }
 
-    private async Task RevokeSessionsAsync(ApplicationUser user, CancellationToken cancellationToken)
+    internal async Task RevokeSessionsAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         user.AuthenticationVersion++;
         logger.LogInformation("Account security changed; previous sessions revoked. Tenant {TenantId}, user {UserId}, version {Version}.",

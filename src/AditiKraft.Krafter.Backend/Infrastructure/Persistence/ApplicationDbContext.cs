@@ -5,6 +5,7 @@ using AditiKraft.Krafter.Backend.Features.Auth.Common;
 using AditiKraft.Krafter.Backend.Features.Roles.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Contracts.Common.Models;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -30,6 +31,18 @@ public class ApplicationDbContext(
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Enable the Identity v3 passkey store for every context, including the standalone
+        // migrator, while preserving existing applications' Identity column lengths.
+        modelBuilder.Entity<IdentityUserPasskey<string>>(entity =>
+        {
+            entity.ToTable("AspNetUserPasskeys");
+            entity.HasKey(x => x.CredentialId);
+            entity.Property(x => x.CredentialId).HasMaxLength(1024);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).IsRequired();
+            entity.OwnsOne(x => x.Data).ToJson();
+            entity.HasQueryFilter(x => Users.Any(user => user.Id == x.UserId));
+        });
 
         modelBuilder.Entity<ApplicationRole>(entity =>
         {
@@ -169,7 +182,8 @@ public class ApplicationDbContext(
                     SetTenantAndHistoryInfo(entry);
                     break;
 
-                case EntityState.Deleted:
+                // Identity physically removes a passkey and its owned JSON data when revoked.
+                case EntityState.Deleted when entry.Entity is not (IdentityUserPasskey<string> or IdentityPasskeyData):
                     entry.State = EntityState.Modified;
                     entry.CurrentValues["IsDeleted"] = true;
                     SetTenantAndHistoryInfo(entry);

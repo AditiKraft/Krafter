@@ -477,6 +477,7 @@ public sealed class ClientRealtimeLifecycleTests
         public void RaiseLoginChange() => LoginChange?.Invoke("test");
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) { Logouts++; return Task.FromResult(true); }
         public Task<bool> RefreshAsync() => throw new NotSupportedException("The test uses a fresh credential.");
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model) => throw new NotSupportedException();
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery) => throw new NotSupportedException();
         public void CancelTwoFactor() => throw new NotSupportedException();
