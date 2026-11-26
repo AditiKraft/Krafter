@@ -431,7 +431,7 @@ public sealed class AuthenticationCredentialOrderingTests
         using var otherCoordinator = new TokenRefreshCoordinator();
         var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, otherCoordinator),
             otherCoordinator, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
-            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Observer);
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), null!, session.Observer);
         Assert.True(await otherTab.LoginAsync(new TokenRequest()).WaitAsync(Timeout));
     }
 
@@ -623,7 +623,7 @@ public sealed class AuthenticationCredentialOrderingTests
             Store = new Storage(original);
             Tokens = new AuthTokenService(Api, Store, Coordinator);
             Authentication = new AuthenticationService(Api, Tokens, Coordinator, Layout, Store, Navigation,
-                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, Observer);
+                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, RestService.For<IPasskeyLoginApi>(browser), Observer);
         }
 
         public static async Task<BrowserSession> StartAsync(string formFactor = "WebAssembly")

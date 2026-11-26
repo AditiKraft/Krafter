@@ -7,6 +7,7 @@ using AditiKraft.Krafter.Backend.Features.Roles.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Backend.Web.Configuration;
+using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
@@ -231,6 +232,16 @@ internal sealed class MfaHarness : IDisposable
         services.Configure<TwoFactorProtectionOptions>(o => o.EnrollmentAllowed = enrollmentAllowed);
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ITokenService, TokenService>();
+        services.Configure<IdentityPasskeyOptions>(PasskeyCeremonies.ConfigureOptions);
+        services.AddScoped<IPasskeyHandler<ApplicationUser>, PasskeyHandler<ApplicationUser>>();
+        services.AddScoped<IAuthTransactionStore, AuthTransactionStore>();
+        services.AddSingleton(new AppUrls
+        {
+            RootUiUrl = "https://app.example.test:7443", TenantBaseDomain = "example.test",
+            ServerApiBaseUrl = "http://backend.internal:8080"
+        });
+        services.AddScoped<PasskeyCeremonies>();
+        services.AddScoped<PasskeyAccounts>();
         services.AddScoped<TwoFactorService>();
         services.AddScoped<SessionValidator>();
         provider = services.BuildServiceProvider();

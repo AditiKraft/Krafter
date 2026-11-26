@@ -12,6 +12,7 @@ public interface IAuthenticationService
 
 
     public Task<bool> LoginAsync(TokenRequest model);
+    Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request);
 
     // A supplied version makes automatic cleanup conditional; false can mean a newer flow was preserved.
     public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null);

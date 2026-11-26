@@ -577,6 +577,7 @@ public sealed class MfaSettingsNavigationTests
             navigation.NavigateTo("/login", true);
             return Task.FromResult(true);
         }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model) => throw new NotSupportedException();
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery) => throw new NotSupportedException();
         public void CancelTwoFactor() => throw new NotSupportedException();

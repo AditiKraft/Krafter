@@ -78,6 +78,7 @@ public sealed class ReturnUrlTests
             throw new NotSupportedException("This test double does not exercise MFA.");
 
         public event Action<string?>? LoginChange { add { } remove { } }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model) => Task.FromResult(true);
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery) => Task.FromResult(true);
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) => Task.FromResult(true);

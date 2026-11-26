@@ -40,6 +40,7 @@ public class BlazorJwtBearerEvents(BlazorHostingMode hostingMode,
     private static readonly string[] AuthEndpointSegments =
     [
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}",
+        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}",
         $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}",

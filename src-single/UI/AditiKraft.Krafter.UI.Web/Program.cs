@@ -34,6 +34,7 @@ WebApplication app = builder.Build();
 
 // ── Middleware pipeline (unified) ──────────────────────────────────────────────
 app.UseForwardedHeaders();
+app.UseMiddleware<PasskeyBrowserMiddleware>();
 app.UseResponseCompression();
 app.MapDefaultEndpoints();
 app.MapUiUrlConfiguration();

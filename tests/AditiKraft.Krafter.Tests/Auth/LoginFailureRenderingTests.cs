@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AditiKraft.Krafter.Contracts.Common;
+using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -20,6 +21,22 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class LoginFailureRenderingTests
 {
+    [Fact]
+    public async Task UnsupportedBrowserKeepsTheSignInFormAvailable()
+    {
+        await using var page = new LoginPage("", "/users", authenticated: false);
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            string html = page.Root.ToHtmlString();
+            Assert.Contains("Passkeys need a supported browser and a secure connection.", html);
+            Assert.Contains("name=\"Email\"", html);
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Null(page.Navigation.Target);
+        });
+    }
+
     [Theory]
     [InlineData(false, "login-with-google-dark.svg")]
     [InlineData(true, "login-with-google-light.svg")]
@@ -277,6 +294,7 @@ public sealed class LoginFailureRenderingTests
             registrations.AddLogging();
             registrations.AddSingleton<NavigationManager>(Navigation);
             registrations.AddSingleton<IJSRuntime, NoJavaScript>();
+            registrations.AddSingleton<IPasskeyLoginApi, UnusedPasskeys>();
             registrations.AddSingleton<IAuthenticationService>(Authentication);
             registrations.AddSingleton<ThemeService>();
             registrations.AddSingleton<ThemeManager>();
@@ -294,6 +312,7 @@ public sealed class LoginFailureRenderingTests
         public ThemeManager Theme => services.GetRequiredService<ThemeManager>();
         public RadzenButton GoogleButton => components.All.OfType<RadzenButton>().Single(button =>
             button.Attributes?.TryGetValue("aria-label", out object? label) == true && Equals(label, "Sign in with Google"));
+        public RadzenButton PasskeyButton => components.All.OfType<RadzenButton>().Single(button => button.Text == "Sign in with a passkey");
         public RadzenImage GoogleImage => components.All.OfType<RadzenImage>().Single();
         public RadzenTemplateForm<TokenRequest> Form => components.All.OfType<RadzenTemplateForm<TokenRequest>>().Single();
         public RadzenTemplateForm<TwoFactorRequest> VerificationForm => components.All.OfType<RadzenTemplateForm<TwoFactorRequest>>().Single();
@@ -367,6 +386,7 @@ public sealed class LoginFailureRenderingTests
         public bool VerifiedWithRecoveryCode { get; private set; }
         public event Action<string?>? LoginChange { add { } remove { } }
         public bool ChallengeOnPasswordLogin { get; set; }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model)
         {
             if (ChallengeOnPasswordLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
@@ -383,6 +403,14 @@ public sealed class LoginFailureRenderingTests
         }
         public Task<bool> RefreshAsync() => throw new NotSupportedException();
         public void CancelTwoFactor() { PendingChallenge = null; ErrorMessage = null; }
+    }
+
+    private sealed class UnusedPasskeys : IPasskeyLoginApi
+    {
+        public Task<Response<PasskeyOptionsResponse>> LoginOptionsAsync(string? browserProof = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+        public Task<Response<LoginResponse>> LoginAsync(PasskeyLoginRequest request, string? browserProof = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class NoJavaScript : IJSRuntime

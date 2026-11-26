@@ -58,7 +58,7 @@ if (basic is null)
 
 ## Google OAuth state
 - `GoogleOAuthFlow` validates the exact canonical origin against the tenant registry before consent and again at callback. Never relay provider codes or accept a DNS suffix as proof of tenant registration.
-- `GoogleLoginTransactionStore` uses global `TenantDbContext` orchestration state because the root callback precedes tenant restoration. Proof/tenant/expiry checks and the conditional SQL delete enforce one-use consumption across replicas. Do not replace them with cache get/remove or a process-local lock.
+- `AuthTransactionStore` uses global `TenantDbContext` orchestration state because the root callback precedes tenant restoration. Proof/tenant/expiry checks and the conditional SQL delete enforce one-use consumption across replicas. Do not replace them with cache get/remove or a process-local lock.
 - Protect verifier/handoff payloads with Data Protection purposes bound to purpose, tenant and row ID. Wrong proof or tenant must not consume a valid transaction. Replica key rings must be shared and persistent.
 - Restore the recorded tenant in a fresh service scope before resolving Identity/application data. The Google callback records the verified email, primary authentication time and existing account ID/version in a protected handoff. Only the originating browser’s nonce redemption may provision a new user with the Basic role, start an MFA challenge or rotate refresh credentials. Recheck existing account bindings under the account lock.
 - Refresh token storage schema changes.
@@ -79,7 +79,7 @@ if (basic is null)
 - Every MFA management transition, including enrollment confirmation, revalidates the original caller's user, tenant, session version and MFA assurance under that account lock before consuming proof or changing state. HTTP middleware authentication may predate a concurrent revocation and is insufficient by itself.
 - `TwoFactorCleanup` is feature-owned maintenance with a new scope per iteration; its background-worker placement is an intentional exception to operation routing.
 - `Common/TwoFactorService.cs` owns enrollment, pending login, factor consumption and session revocation. Never issue tokens from a pending challenge.
-- Primary password/Google routes return `Response<LoginResponse>`; only completed login/refresh returns real `TokenResponse` credentials. `ITokenService` requires explicit MFA proof when the user is enrolled.
+- Primary password, Google, and passkey routes return `Response<LoginResponse>`; only completed login/refresh returns real `TokenResponse` credentials. `ITokenService` requires explicit MFA proof when the user is enrolled.
 - Account transitions run under PostgreSQL transaction-level advisory locks. Bind challenges and replay state to tenant/user and authentication version. Do not replace this with a process-local lock or cache get/remove.
 - Check Identity failure-count/reset results. Detach a rejected user update before the MFA transaction's final save, and reject login if resetting the failure count failed. Never retry stale account state after a concurrent deletion or security change.
 - Preserve `auth_time` and `amr` on refresh. `SessionValidator` checks tenant, account eligibility, version and MFA assurance in access/refresh paths.
@@ -90,7 +90,7 @@ if (basic is null)
 - Authenticator secrets use Data Protection. Production enrollment requires a persistent key ring and key-encryption certificate. Never log secret-bearing payloads.
 - Management endpoints require the non-simple CSRF header and exact browser origin; the split-host BFF applies the same rule.
 - Per-client throttling depends on trusted proxy configuration in shared ServiceDefaults. The split-host BFF forwards its resolved client address; configure Backend to trust that UI server. Never clear proxy trust lists or key limits directly on untrusted headers.
-- See `docs/two-factor-authentication.md` for key storage, recovery, API compatibility and test requirements. Passkeys are outside this feature's scope.
+- See `docs/two-factor-authentication.md` for key storage, recovery, API compatibility and test requirements. See [passkeys](../../../../docs/passkeys.md) for enrollment and sign-in.
 
 ---
 Last Updated: 2026-11-08
