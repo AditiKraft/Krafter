@@ -133,6 +133,11 @@ public sealed class TwoFactorService(
 
         (string id, TwoFactorChallenge challenge) = NewChallenge(user, "login", primaryTime + LoginChallengeLifetime);
         challenge.PrimaryMethod = method;
+        if (method == "google")
+        {
+            // The verified address can change while the second factor is pending.
+            challenge.ProtectedKey = Hash(user.NormalizedEmail);
+        }
         await db.SaveChangesAsync(cancellationToken);
         return Response<LoginResponse>.Success(LoginResponse.Pending(id, challenge.ExpiresAt));
     }
@@ -154,7 +159,8 @@ public sealed class TwoFactorService(
             ApplicationUser? user = await users.FindByIdAsync(userId);
             cancellationToken.ThrowIfCancellationRequested();
             TwoFactorChallenge? challenge = await ValidChallengeAsync(hash, user, "login", cancellationToken);
-            if (user is null || challenge is null || !user.TwoFactorEnabled || !await EligibleAsync(user, cancellationToken))
+            if (user is null || challenge is null || !user.TwoFactorEnabled || !await EligibleAsync(user, cancellationToken) ||
+                (challenge.PrimaryMethod == "google" && challenge.ProtectedKey != Hash(user.NormalizedEmail)))
             {
                 return Response<TokenResponse>.Unauthorized("Invalid or expired verification request.");
             }
@@ -174,6 +180,8 @@ public sealed class TwoFactorService(
             challenge.IsDeleted = true;
             if (!await UpdateFailureCountAsync(user, cancellationToken, reset: true))
             {
+                // The transaction's final save must not consume a valid proof on a failed sign-in.
+                db.ChangeTracker.Clear();
                 return Response<TokenResponse>.Unauthorized("Unable to sign in. Please try again.");
             }
 
@@ -310,6 +318,7 @@ public sealed class TwoFactorService(
         foreach (TwoFactorChallenge old in await db.TwoFactorChallenges.Where(x => x.UserId == userId && x.Purpose == "enroll").ToListAsync(cancellationToken))
         {
             old.IsDeleted = true;
+            old.ProtectedKey = null;
         }
 
         string secret = Base32Encoding.ToString(RandomNumberGenerator.GetBytes(20));
@@ -322,6 +331,26 @@ public sealed class TwoFactorService(
         using var svg = new SvgQRCode(data);
         await db.SaveChangesAsync(cancellationToken);
         return Response<TwoFactorSetupResponse>.Success(new(id, secret, svg.GetGraphic(4), challenge.ExpiresAt));
+    }, cancellationToken);
+
+    public Task<Response> CancelEnrollmentAsync(string userId, CancelTwoFactorEnrollmentRequest request,
+        ClaimsPrincipal principal, CancellationToken cancellationToken = default) => LockedAsync(userId, async () =>
+    {
+        ApplicationUser? user = await users.FindByIdAsync(userId);
+        if (user is null || !await ValidateManagementSessionAsync(user, principal, cancellationToken))
+        {
+            return Response.Unauthorized("Sign in again to manage your authenticator.");
+        }
+
+        // A retry or a cancellation from an older tab must leave a newer setup alone.
+        TwoFactorChallenge? challenge = await ValidChallengeAsync(Hash(request.EnrollmentId), user, "enroll", cancellationToken);
+        if (challenge is not null)
+        {
+            challenge.IsDeleted = true;
+            challenge.ProtectedKey = null;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        return Response.Success();
     }, cancellationToken);
 
     public Task<Response<RecoveryCodesResponse>> ConfirmEnrollmentAsync(string userId, TwoFactorRequest request,
@@ -448,8 +477,11 @@ public sealed class TwoFactorService(
     {
         if (recovery)
         {
-            string hash = Hash(Normalize(code).ToUpperInvariant());
-            TwoFactorRecoveryCode? entry = await db.TwoFactorRecoveryCodes.SingleOrDefaultAsync(x => x.UserId == user.Id && x.CodeHash == hash, cancellationToken);
+            string normalized = Normalize(code).ToUpperInvariant();
+            string hash = RecoveryCodeHash(normalized);
+            string legacyHash = Hash(normalized);
+            TwoFactorRecoveryCode? entry = await db.TwoFactorRecoveryCodes.SingleOrDefaultAsync(x =>
+                x.UserId == user.Id && (x.CodeHash == hash || x.CodeHash == legacyHash), cancellationToken);
             if (entry is null)
             {
                 return false;
@@ -526,7 +558,7 @@ public sealed class TwoFactorService(
                 Id = Guid.NewGuid().ToString(),
                 UserId = user.Id,
                 TenantId = TenantId,
-                CodeHash = Hash(raw)
+                CodeHash = RecoveryCodeHash(raw)
             });
         }
         return codes;
@@ -554,6 +586,8 @@ public sealed class TwoFactorService(
     }
 
     private IDataProtector Protector(string userId) => protection.CreateProtector("Krafter.Totp.v1", TenantId, userId);
+    private static string RecoveryCodeHash(string code) =>
+        "v1:" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
     private static string Normalize(string? code) => (code ?? string.Empty).Replace(" ", "").Replace("-", "").Trim();
     private static string Hash(string? value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value ?? string.Empty)));
 }

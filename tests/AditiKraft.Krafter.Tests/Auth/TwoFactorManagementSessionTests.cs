@@ -14,10 +14,12 @@ public sealed class TwoFactorManagementSessionTests
     [Theory]
     [InlineData("setup", false)]
     [InlineData("confirm", false)]
+    [InlineData("cancel", false)]
     [InlineData("disable", false)]
     [InlineData("regenerate", false)]
     [InlineData("setup", true)]
     [InlineData("confirm", true)]
+    [InlineData("cancel", true)]
     [InlineData("disable", true)]
     [InlineData("regenerate", true)]
     public async Task ManagementRejectsRevokedVersionsAndMissingMfaWithoutConsumingProofAsync(string operation, bool missingMfa)
@@ -49,7 +51,7 @@ public sealed class TwoFactorManagementSessionTests
         }
 
         TwoFactorRequest? confirmation = null;
-        if (operation == "confirm")
+        if (operation is "confirm" or "cancel")
         {
             var enrollment = await setup.Mfa.BeginEnrollmentAsync(user.Id,
                 new() { Code = codes[2], UseRecoveryCode = true }, current);
@@ -177,6 +179,7 @@ public sealed class TwoFactorManagementSessionTests
         {
             "setup" => (await scope.Mfa.BeginEnrollmentAsync(userId, proof, principal)).StatusCode,
             "confirm" => (await scope.Mfa.ConfirmEnrollmentAsync(userId, confirmation!, principal)).StatusCode,
+            "cancel" => (await scope.Mfa.CancelEnrollmentAsync(userId, new() { EnrollmentId = confirmation!.ChallengeId }, principal)).StatusCode,
             "disable" => (await scope.Mfa.DisableAsync(userId, proof, principal)).StatusCode,
             "regenerate" => (await scope.Mfa.RegenerateAsync(userId, proof, principal)).StatusCode,
             _ => throw new ArgumentOutOfRangeException(nameof(operation))

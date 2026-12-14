@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
@@ -108,9 +110,77 @@ public sealed class TwoFactorTests
         Assert.False(confirmation.IsError);
         Assert.Equal(10, confirmation.Data!.Codes.Count);
         Assert.All(await scope.Db.TwoFactorRecoveryCodes.ToListAsync(), x =>
-            Assert.DoesNotContain(confirmation.Data.Codes, value => value.Replace("-", "") == x.CodeHash));
+        {
+            Assert.StartsWith("v1:", x.CodeHash);
+            Assert.DoesNotContain(confirmation.Data.Codes, value => x.CodeHash.Contains(value.Replace("-", "")));
+        });
         Assert.False(await scope.Sessions.ValidateAsync(MfaHarness.Principal(initial.Data.Tokens!)));
         Assert.Null((await scope.Db.UserRefreshTokens.SingleAsync()).RefreshToken);
+    }
+
+    [Fact]
+    public async Task CancelOnlyInvalidatesTheSelectedAuthenticatorSetupAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var principal = await harness.ManagementPrincipalAsync(scope, user.Id);
+        var proof = new TwoFactorManagementRequest { Password = MfaHarness.Password };
+        var first = (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, principal)).Data!;
+        var cancel = new CancelTwoFactorEnrollmentRequest { EnrollmentId = first.EnrollmentId };
+        Assert.False((await scope.Mfa.CancelEnrollmentAsync(user.Id, cancel, principal)).IsError);
+        Assert.Null((await scope.Db.TwoFactorChallenges.IgnoreQueryFilters().SingleAsync()).ProtectedKey);
+        var canceled = await scope.Mfa.ConfirmEnrollmentAsync(user.Id,
+            new() { ChallengeId = first.EnrollmentId, Code = harness.Code(first.SharedKey) }, principal);
+        Assert.Equal(401, canceled.StatusCode);
+        Assert.False(user.TwoFactorEnabled);
+
+        var second = (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, principal)).Data!;
+        Assert.False((await scope.Mfa.CancelEnrollmentAsync(user.Id, cancel, principal)).IsError);
+        var confirmed = await scope.Mfa.ConfirmEnrollmentAsync(user.Id,
+            new() { ChallengeId = second.EnrollmentId, Code = harness.Code(second.SharedKey) }, principal);
+        Assert.False(confirmed.IsError);
+    }
+
+    [Fact]
+    public async Task GoogleChallengeRejectsAChangedEmailBeforeConsumingRecoveryProofAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        var login = await scope.GoogleLoginAsync(user.Id);
+        Assert.True((await scope.Users.SetEmailAsync(user, "changed@example.com")).Succeeded);
+        var proof = new TwoFactorRequest
+        {
+            ChallengeId = login.Data!.Challenge!.Id, Code = enrollment.Codes[0], UseRecoveryCode = true
+        };
+        Assert.Equal(401, (await scope.Mfa.CompleteLoginAsync(proof, "test")).StatusCode);
+        Assert.Empty(await scope.Db.UserRefreshTokens.ToListAsync());
+
+        proof.ChallengeId = (await scope.GoogleLoginAsync(user.Id)).Data!.Challenge!.Id;
+        Assert.False((await scope.Mfa.CompleteLoginAsync(proof, "test")).IsError);
+    }
+
+    [Fact]
+    public async Task ExistingUnversionedRecoveryCodesRemainSingleUseAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        string code = enrollment.Codes[0];
+        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(code.Replace("-", "")));
+        string currentHash = "v1:" + Convert.ToBase64String(digest);
+        var stored = await scope.Db.TwoFactorRecoveryCodes.SingleAsync(x => x.CodeHash == currentHash);
+        stored.CodeHash = Convert.ToHexString(digest);
+        await scope.Db.SaveChangesAsync();
+
+        var login = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+        var proof = new TwoFactorRequest { ChallengeId = login.Data!.Challenge!.Id, Code = code, UseRecoveryCode = true };
+        Assert.False((await scope.Mfa.CompleteLoginAsync(proof, "test")).IsError);
+        proof.ChallengeId = (await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test")).Data!.Challenge!.Id;
+        Assert.True((await scope.Mfa.CompleteLoginAsync(proof, "test")).IsError);
     }
 
     [Fact]

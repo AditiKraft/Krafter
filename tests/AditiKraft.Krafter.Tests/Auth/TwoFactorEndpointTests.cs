@@ -7,6 +7,7 @@ using AditiKraft.Krafter.Backend.Features.Auth;
 using AditiKraft.Krafter.Backend.Web.Configuration;
 using AditiKraft.Krafter.Backend.Infrastructure.Notifications;
 using AditiKraft.Krafter.Backend.Web;
+using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -46,7 +47,8 @@ public sealed class TwoFactorEndpointTests
             limiter.Window = TimeSpan.FromMinutes(1);
         }));
         Type[] operations = [typeof(CompleteTwoFactorLogin), typeof(GetTwoFactorStatus),
-            typeof(BeginTwoFactorEnrollment), typeof(RequestEnrollmentEmail), typeof(ConfirmTwoFactorEnrollment), typeof(DisableTwoFactor),
+            typeof(BeginTwoFactorEnrollment), typeof(RequestEnrollmentEmail), typeof(ConfirmTwoFactorEnrollment),
+            typeof(CancelTwoFactorEnrollment), typeof(DisableTwoFactor),
             typeof(RegenerateRecoveryCodes), typeof(ValidateSession)];
         await using WebApplication app = builder.Build();
         app.UseAuthentication();
@@ -72,7 +74,8 @@ public sealed class TwoFactorEndpointTests
             RouteEndpoint[] endpoints = ((IEndpointRouteBuilder)app).DataSources
                 .SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
             string[] paths = ["/api/two-factor/login", "/api/two-factor/status", "/api/two-factor/setup",
-                "/api/two-factor/enrollment-email", "/api/two-factor/confirm", "/api/two-factor/disable", "/api/two-factor/recovery-codes", "/api/tokens/validate"];
+                "/api/two-factor/enrollment-email", "/api/two-factor/confirm", "/api/two-factor/cancel",
+                "/api/two-factor/disable", "/api/two-factor/recovery-codes", "/api/tokens/validate"];
             foreach (string path in paths)
             {
                 RouteEndpoint endpoint = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == path);
@@ -101,6 +104,37 @@ public sealed class TwoFactorEndpointTests
             Assert.True(invalid.Headers.CacheControl?.NoStore);
             using HttpResponseMessage malformed = await client.PostAsJsonAsync("/api/two-factor/login", new TwoFactorRequest());
             Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task StandaloneBackendRefreshReturnsRotatedCredentialsWithNoStoreAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        TokenResponse issued = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test");
+        WebApplicationBuilder builder = Builder();
+        builder.AddFluentValidationEndpointFilter();
+        builder.Services.AddValidatorsFromAssemblyContaining<TokenRequestValidator>();
+        builder.Services.AddSingleton(ActivatorUtilities.CreateInstance<RefreshToken.Handler>(scope.Services));
+        await using WebApplication app = builder.Build();
+        new RefreshToken.Route().MapRoute(app.MapGroup("/api"));
+        await app.StartAsync();
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            using HttpResponseMessage response = await client.PostAsJsonAsync("/api/tokens/refresh",
+                new RefreshTokenRequest { Token = issued.Token, RefreshToken = issued.RefreshToken });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var result = await response.Content.ReadFromJsonAsync<Response<TokenResponse>>();
+            Assert.NotNull(result?.Data);
+            Assert.NotEqual(issued.RefreshToken, result.Data.RefreshToken);
         }
         finally
         {

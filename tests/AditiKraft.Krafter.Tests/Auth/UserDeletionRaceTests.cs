@@ -7,6 +7,30 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class UserDeletionRaceTests
 {
+    [Fact]
+    public async Task FailedIdentityResetLeavesTheRecoveryCodeAndChallengeAvailableAsync()
+    {
+        var interloper = new BeforeSaveInterloper();
+        using var harness = new MfaHarness(interceptor: interloper);
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        Assert.True((await scope.Users.AccessFailedAsync(user)).Succeeded);
+        var login = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+        var proof = new TwoFactorRequest
+        {
+            ChallengeId = login.Data!.Challenge!.Id, Code = enrollment.Codes[0], UseRecoveryCode = true
+        };
+
+        interloper.BeforeNextSave = () => throw new DbUpdateConcurrencyException();
+        Assert.Equal(401, (await scope.Mfa.CompleteLoginAsync(proof, "test")).StatusCode);
+        // In production the account transaction saves remaining tracked changes before commit.
+        await scope.Db.SaveChangesAsync();
+
+        using MfaScope retry = harness.Scope();
+        Assert.False((await retry.Mfa.CompleteLoginAsync(proof, "retry")).IsError);
+    }
+
     [Theory]
     [InlineData("wrong-password")]
     [InlineData("correct-password")]

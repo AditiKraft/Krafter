@@ -399,6 +399,7 @@ public sealed class AuthenticationCredentialOrderingTests
     [Theory]
     [InlineData("/login", true)]
     [InlineData("/Account/Login?ReturnUrl=%2Fusers", false)]
+    [InlineData("/google-complete#handoff=test&returnUrl=%2Fusers", false)]
     public async Task FailedRefreshOnLoginNeverClearsSharedCredentials(string path, bool replaceSession)
     {
         await using var session = await BrowserSession.StartAsync();

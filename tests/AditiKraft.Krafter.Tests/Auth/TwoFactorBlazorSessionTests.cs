@@ -174,6 +174,8 @@ public sealed class TwoFactorBlazorSessionTests
     [InlineData("disable", "null", 502)]
     [InlineData("disable", "open-circuit", 503)]
     [InlineData("disable", "{}", 200)]
+    [InlineData("cancel", "open-circuit", 503)]
+    [InlineData("cancel", "{}", 200)]
     public async Task ManagementBffNormalizesDependencyFailures(string operation, string scenario, int expectedStatus)
     {
         using var client = new HttpClient(new InvalidResponseTransport(scenario)) { BaseAddress = new Uri("https://api.example.com") };
