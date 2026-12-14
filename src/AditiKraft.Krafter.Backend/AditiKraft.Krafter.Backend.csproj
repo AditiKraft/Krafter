@@ -35,6 +35,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.UI" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
 
     <!-- Database & EF Core -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
