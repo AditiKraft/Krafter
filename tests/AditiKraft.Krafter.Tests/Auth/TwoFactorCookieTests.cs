@@ -13,6 +13,7 @@ public sealed class TwoFactorCookieTests
     [Theory]
     [InlineData("/api/tokens")]
     [InlineData("/api/external-auth/google")]
+    [InlineData("/api/passkeys/login")]
     public async Task PendingChallengeDoesNotPersistAuthentication(string path)
     {
         var storage = new RecordingStorage();
@@ -23,6 +24,7 @@ public sealed class TwoFactorCookieTests
     [Theory]
     [InlineData("/api/tokens")]
     [InlineData("/api/external-auth/google")]
+    [InlineData("/api/passkeys/login")]
     [InlineData("/api/two-factor/login")]
     public async Task CompletedLoginPersistsRealTokens(string path)
     {

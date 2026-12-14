@@ -92,6 +92,7 @@ public class TokenService(
             new(AppClaimTypes.AuthenticationVersion, user.AuthenticationVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(AppClaimTypes.AuthenticationTime, (authenticatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(AppClaimTypes.AuthenticationMethod, method),
+            new(AppClaimTypes.SessionId, sessionId ?? Guid.NewGuid().ToString("N")),
             new(AppClaimTypes.Mfa, mfaVerified ? "true" : "false"),
             new(ClaimTypes.Email, user.Email!),
             new(AppClaimTypes.Fullname, $"{user.FirstName} {user.LastName}"),
@@ -103,7 +104,6 @@ public class TokenService(
         if (method == "google" && !string.IsNullOrEmpty(googleVerifiedEmail))
         {
             claims.Add(new Claim(AppClaimTypes.GoogleVerifiedEmail, googleVerifiedEmail));
-            claims.Add(new Claim(AppClaimTypes.SessionId, sessionId ?? Guid.NewGuid().ToString("N")));
         }
         return claims;
     }

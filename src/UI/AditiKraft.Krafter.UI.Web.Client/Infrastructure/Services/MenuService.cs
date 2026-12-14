@@ -26,6 +26,14 @@ public class MenuService
             {
                 new Menu
                 {
+                    Name = "Passkeys",
+                    Path = "account/passkeys",
+                    Icon = "key",
+                    Title = "Passkeys",
+                    Tags = new[] { "security", "passkeys", "sign-in" }
+                },
+                new Menu
+                {
                     Name = "Two-factor authentication",
                     Path = "account/two-factor",
                     Icon = "security",

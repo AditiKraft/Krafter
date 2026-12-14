@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
-public interface IGoogleLoginTransactionStore
+public interface IAuthTransactionStore
 {
     Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload,
         DateTimeOffset expiresAt, CancellationToken cancellationToken);
@@ -15,8 +15,8 @@ public interface IGoogleLoginTransactionStore
         CancellationToken cancellationToken) where T : class;
 }
 
-public sealed class GoogleLoginTransactionStore(TenantDbContext db, [FromKeyedServices(TwoFactorProtectionOptions.ProviderKey)] IDataProtectionProvider protection,
-    TimeProvider clock) : IGoogleLoginTransactionStore
+public sealed class AuthTransactionStore(TenantDbContext db, [FromKeyedServices(TwoFactorProtectionOptions.ProviderKey)] IDataProtectionProvider protection,
+    TimeProvider clock) : IAuthTransactionStore
 {
     public static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

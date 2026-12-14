@@ -198,7 +198,7 @@ public sealed class GoogleOAuthFlowTests
     {
         var fixture = new Fixture();
         string oldHandoff = await fixture.Store.CreateAsync("handoff", "tenant-blue",
-            GoogleLoginTransactionStore.Hash(fixture.Nonce), LoginResponse.Completed(TokenTestData.Create()),
+            AuthTransactionStore.Hash(fixture.Nonce), LoginResponse.Completed(TokenTestData.Create()),
             fixture.Clock.GetUtcNow().AddMinutes(1), default);
         Assert.True((await fixture.Flow.CompleteAsync(new() { Handoff = oldHandoff, BrowserNonce = fixture.Nonce },
             "tenant-blue", default)).IsError);
@@ -248,8 +248,8 @@ public sealed class GoogleOAuthFlowTests
         public FakeProvider Provider { get; } = new();
         public MemoryTransactions Store { get; }
         public GoogleOAuthFlow Flow { get; }
-        public string Nonce { get; } = GoogleLoginTransactionStore.NewSecret();
-        public string Correlation { get; } = GoogleLoginTransactionStore.NewSecret();
+        public string Nonce { get; } = AuthTransactionStore.NewSecret();
+        public string Correlation { get; } = AuthTransactionStore.NewSecret();
         public Fixture()
         {
             Store = new(Clock);
@@ -259,7 +259,7 @@ public sealed class GoogleOAuthFlowTests
                 { ["Authentication:Google:ClientId"] = "test-client" }).Build(), Clock);
         }
         public GoogleLoginStartRequest Request(string origin) => new()
-        { UiOrigin = origin, ReturnUrl = "/users", ClientNonceHash = GoogleLoginTransactionStore.Hash(Nonce), RootCorrelationHash = GoogleLoginTransactionStore.Hash(Correlation) };
+        { UiOrigin = origin, ReturnUrl = "/users", ClientNonceHash = AuthTransactionStore.Hash(Nonce), RootCorrelationHash = AuthTransactionStore.Hash(Correlation) };
         public async Task<GoogleLoginStartResponse> Start(string origin = "https://blue.example.test")
         {
             Response<GoogleLoginStartResponse> response = await Flow.StartAsync(Request(origin), default);
@@ -302,15 +302,15 @@ public sealed class GoogleOAuthFlowTests
         }
     }
 
-    private sealed class MemoryTransactions(TimeProvider clock) : IGoogleLoginTransactionStore
+    private sealed class MemoryTransactions(TimeProvider clock) : IAuthTransactionStore
     {
         public ConcurrentDictionary<string, (string Purpose, string Tenant, string ProofHash, object Payload, DateTimeOffset Expires)> Rows { get; } = new();
         public Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload, DateTimeOffset expiresAt, CancellationToken cancellationToken)
-        { string id = GoogleLoginTransactionStore.NewSecret(); Rows[id] = (purpose, tenantId, proofHash, payload!, expiresAt); return Task.FromResult(id); }
+        { string id = AuthTransactionStore.NewSecret(); Rows[id] = (purpose, tenantId, proofHash, payload!, expiresAt); return Task.FromResult(id); }
         public Task<T?> TakeAsync<T>(string id, string purpose, string proof, string? tenantId, CancellationToken cancellationToken) where T : class
         {
-            if (!GoogleLoginTransactionStore.IsSecret(id) || !GoogleLoginTransactionStore.IsSecret(proof) || !Rows.TryGetValue(id, out var row) ||
-                row.Purpose != purpose || row.ProofHash != GoogleLoginTransactionStore.Hash(proof) || row.Expires <= clock.GetUtcNow() ||
+            if (!AuthTransactionStore.IsSecret(id) || !AuthTransactionStore.IsSecret(proof) || !Rows.TryGetValue(id, out var row) ||
+                row.Purpose != purpose || row.ProofHash != AuthTransactionStore.Hash(proof) || row.Expires <= clock.GetUtcNow() ||
                 (tenantId is not null && tenantId != row.Tenant)) return Task.FromResult<T?>(null);
             return Task.FromResult(Rows.TryRemove(id, out row) ? row.Payload as T : null);
         }

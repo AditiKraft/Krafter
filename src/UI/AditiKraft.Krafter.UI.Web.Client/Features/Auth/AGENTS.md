@@ -74,6 +74,12 @@ bool isSuccess = await authenticationService.LoginAsync(new TokenRequest
 - `src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthTokenService.cs`
 - `src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/TokenRefreshCoordinator.cs`
 
+## Passkeys
+
+- Use `IPasskeyLoginApi` for anonymous passkey options and assertion exchange. Use `IPasskeyApi` for account management. Both clients call the current UI origin in the browser. The UI server binds each ceremony to an HttpOnly cookie and forwards its proof to Backend.
+- Keep the device prompt in the browser. `BrowserPasskeyPrompt` checks support before requesting options. Dispose the prompt on navigation and discard the result when the component has closed.
+- Finish passkey login through `IAuthenticationService.LoginWithPasskeyAsync` so existing session ordering, pending two-factor verification and local return paths apply. After registering or deleting a passkey, prompt for fresh sign-in.
+
 ## Two-factor authentication
 - MFA members of authentication interfaces are mandatory contracts. Production implementations supply them; unrelated test doubles explicitly declare unsupported MFA behavior.
 - Pass caller cancellation through BFF and Refit calls. `AuthApiErrors` propagates an explicitly canceled caller token and converts dependency timeouts to an error envelope.
@@ -96,7 +102,7 @@ bool isSuccess = await authenticationService.LoginAsync(new TokenRequest
 - `AuthApiErrors` normalizes missing/invalid response envelopes and transport failures for generic and non-generic management responses. Use it for every management call, including disabling MFA. `ServerAuthApiErrors` additionally handles standard server resilience rejections without adding those dependencies to WebAssembly.
 
 ---
-Last Updated: 2026-11-09
+Last Updated: 2026-11-26
 Verified Against: src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Auth/ServerAuthApiService.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Login.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/GoogleCallback.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthenticationService.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
 ---
 

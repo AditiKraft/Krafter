@@ -13,7 +13,7 @@ public partial class Login(
     ThemeManager themeManager,
     AppUrls appUrls,
     Blazored.SessionStorage.ISessionStorageService sessionStorage
-) : ComponentBase, IDisposable
+) : ComponentBase, IAsyncDisposable
 {
     [CascadingParameter] public Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -30,7 +30,9 @@ public partial class Login(
         _ => null
     };
     private string? sessionCheckError;
-    private string? DisplayError => authenticationService.ErrorMessage ?? QueryErrorMessage ?? sessionCheckError;
+    private BrowserPasskeyPrompt? passkeyPrompt;
+    private string? passkeyError;
+    private string? DisplayError => passkeyError ?? authenticationService.ErrorMessage ?? QueryErrorMessage ?? sessionCheckError;
 
     [CascadingParameter] public bool IsMobileDevice { get; set; }
 
@@ -56,10 +58,11 @@ public partial class Login(
         });
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
         themeManager.ThemeChangeRequested -= OnThemeChangedAsync;
+        if (passkeyPrompt is not null) await passkeyPrompt.DisposeAsync();
     }
 
     protected override async Task OnInitializedAsync()
@@ -121,16 +124,22 @@ public partial class Login(
         }
     }
 
-    private async Task CreateToken(TokenRequest loginArgs)
+    private void PrepareSignIn()
     {
+        passkeyError = null;
         Error = null;
         sessionCheckError = null;
+        // AuthorizeRouteView can show Login in place on a protected route.
         if (string.IsNullOrEmpty(ReturnUrl))
         {
-            var uri = new Uri(navigationManager.Uri);
-            ReturnUrl = uri.PathAndQuery;
+            ReturnUrl = new Uri(navigationManager.Uri).PathAndQuery;
         }
+    }
 
+    private async Task CreateToken(TokenRequest loginArgs)
+    {
+        if (isBusy) return;
+        PrepareSignIn();
         isBusy = true;
         bool isSuccess = await authenticationService.LoginAsync(loginArgs);
         if (isSuccess || authenticationService.PendingChallenge is not null)
@@ -143,6 +152,33 @@ public partial class Login(
         }
 
         isBusy = false;
+    }
+
+    private async Task SignInWithPasskeyAsync()
+    {
+        if (isBusy) return;
+        PrepareSignIn();
+        isBusy = true;
+        try
+        {
+            passkeyPrompt ??= new BrowserPasskeyPrompt(Js);
+            var credential = await passkeyPrompt.RunAsync(register: false, ct => Passkeys.LoginOptionsAsync(cancellationToken: ct));
+            if (_disposed) return;
+            if (credential.Error is not null)
+            {
+                passkeyError = credential.Error;
+                return;
+            }
+
+            TokenRequestInput.Password = string.Empty;
+            bool success = await authenticationService.LoginWithPasskeyAsync(new PasskeyLoginRequest
+            {
+                CeremonyId = credential.CeremonyId!,
+                CredentialJson = credential.CredentialJson!
+            });
+            if (success && !_disposed) navigationManager.NavigateTo(SafeReturnUrl());
+        }
+        finally { isBusy = false; }
     }
 
     private readonly TwoFactorRequest verification = new();
@@ -169,13 +205,8 @@ public partial class Login(
 
     private async Task StartGoogleLogin()
     {
-        Error = null;
-        sessionCheckError = null;
-        if (string.IsNullOrEmpty(ReturnUrl))
-        {
-            var uri = new Uri(navigationManager.Uri);
-            ReturnUrl = uri.PathAndQuery;
-        }
+        if (isBusy) return;
+        PrepareSignIn();
 
         string nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         await sessionStorage.SetItemAsStringAsync("krafter-google-browser-nonce", nonce);

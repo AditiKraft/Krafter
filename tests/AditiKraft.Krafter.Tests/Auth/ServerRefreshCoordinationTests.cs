@@ -281,6 +281,7 @@ public sealed class ServerRefreshCoordinationTests
             return tokens.RefreshAsync();
         }
 
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model) => throw new NotSupportedException();
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) => throw new NotSupportedException();
     }

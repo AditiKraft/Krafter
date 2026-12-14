@@ -7,9 +7,12 @@ namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
 public static class TwoFactorEndpoints
 {
-    public static RouteGroupBuilder MapTwoFactorGroup(this IEndpointRouteBuilder endpoints)
+    public static RouteGroupBuilder MapTwoFactorGroup(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapProtectedAuthGroup(ApiRoutes.TwoFactor);
+
+    internal static RouteGroupBuilder MapProtectedAuthGroup(this IEndpointRouteBuilder endpoints, string prefix)
     {
-        RouteGroupBuilder group = endpoints.MapGroup(ApiRoutes.TwoFactor)
+        RouteGroupBuilder group = endpoints.MapGroup(prefix)
             .AddFluentValidationFilter()
             .RequireRateLimiting("authentication");
         group.AddEndpointFilter(async (invocation, next) =>

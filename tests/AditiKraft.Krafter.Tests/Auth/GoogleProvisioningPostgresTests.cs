@@ -291,7 +291,7 @@ public sealed class GoogleProvisioningPostgresTests
             { Id = tenantId, Identifier = "blue", IsActive = true, ValidUpto = DateTime.MaxValue }));
     }
 
-    private sealed class AuthorizationState(GoogleLoginState state) : IGoogleLoginTransactionStore
+    private sealed class AuthorizationState(GoogleLoginState state) : IAuthTransactionStore
     {
         public Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload,
             DateTimeOffset expiresAt, CancellationToken cancellationToken) =>

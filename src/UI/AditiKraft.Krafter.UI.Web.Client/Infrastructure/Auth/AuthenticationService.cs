@@ -1,4 +1,5 @@
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 using Microsoft.AspNetCore.Http;
 
 namespace AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -13,6 +14,7 @@ public class AuthenticationService(
     IHttpContextAccessor httpContextAccessor,
     IFormFactor formFactor,
     AccountSecurityNavigationGuard securityNavigationGuard,
+    IPasskeyLoginApi passkeys,
     ILogger<AuthenticationService> logger
 )
     : IAuthenticationService
@@ -72,7 +74,14 @@ public class AuthenticationService(
     public TwoFactorChallengeResponse? PendingChallenge { get; private set; }
     public string? ErrorMessage { get; private set; }
 
-    public async Task<bool> LoginAsync(TokenRequest model)
+    public Task<bool> LoginAsync(TokenRequest model) => FinishLoginAsync(() => model.IsExternalLogin
+        ? apiService.ExternalAuthAsync(model, CancellationToken.None)
+        : apiService.CreateTokenAsync(model, CancellationToken.None));
+
+    public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => FinishLoginAsync(() =>
+        AuthApiErrors.CallAsync(() => passkeys.LoginAsync(request)));
+
+    private async Task<bool> FinishLoginAsync(Func<Task<Response<LoginResponse>>> exchange)
     {
         coordinator.AdvanceSessionVersion();
         bool success = await coordinator.ExecuteAsync(async () =>
@@ -80,9 +89,7 @@ public class AuthenticationService(
             ErrorMessage = null;
             PendingChallenge = null;
             // The exchange itself can write server cookies, so serialize it with refresh and logout too.
-            Response<LoginResponse> response = model.IsExternalLogin
-                ? await apiService.ExternalAuthAsync(model, CancellationToken.None)
-                : await apiService.CreateTokenAsync(model, CancellationToken.None);
+            Response<LoginResponse> response = await exchange();
             if (response.IsError || response.Data is null)
             {
                 ErrorMessage = response.Message ?? "Unable to sign in.";

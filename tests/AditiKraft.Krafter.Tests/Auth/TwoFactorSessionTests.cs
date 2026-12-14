@@ -51,6 +51,27 @@ public sealed class TwoFactorSessionTests
         Assert.Equal(401, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("pwd")]
+    [InlineData("passkey")]
+    public async Task RegistrationSessionBindingSurvivesRefreshAndChangesOnNewSignIn(string method)
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        TokenResponse tokens = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test", method: method);
+        string? session = MfaHarness.Principal(tokens).FindFirstValue(AppClaimTypes.SessionId);
+        Assert.False(string.IsNullOrEmpty(session));
+
+        var refreshed = await RefreshHandler(scope).RefreshTokenAsync(
+            new() { Token = tokens.Token, RefreshToken = tokens.RefreshToken }, "test", CancellationToken.None);
+        Assert.False(refreshed.IsError, refreshed.Message);
+        Assert.Equal(session, MfaHarness.Principal(refreshed.Data!).FindFirstValue(AppClaimTypes.SessionId));
+
+        TokenResponse next = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test", method: method);
+        Assert.NotEqual(session, MfaHarness.Principal(next).FindFirstValue(AppClaimTypes.SessionId));
+    }
+
     [Fact]
     public async Task GooglePrimaryAuthenticationTimeSurvivesRefreshAndCannotAuthorizeStaleEnrollment()
     {

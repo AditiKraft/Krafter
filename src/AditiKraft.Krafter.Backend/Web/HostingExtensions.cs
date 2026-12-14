@@ -15,6 +15,7 @@ using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Auth.Permissions;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using FluentValidation;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
 
 namespace AditiKraft.Krafter.Backend.Web;
@@ -41,7 +42,10 @@ public static class HostingExtensions
         builder.Services.AddHostedService<DefaultTenantInitializer>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<TwoFactorService>();
-        builder.Services.AddScoped<IGoogleLoginTransactionStore, GoogleLoginTransactionStore>();
+        builder.Services.AddScoped<PasskeyAccounts>();
+        builder.Services.AddScoped<PasskeyCeremonies>();
+        builder.Services.Configure<IdentityPasskeyOptions>(PasskeyCeremonies.ConfigureOptions);
+        builder.Services.AddScoped<IAuthTransactionStore, AuthTransactionStore>();
         builder.Services.AddScoped<IGoogleAccountAuthenticator, GoogleAccountAuthenticator>();
         builder.Services.AddScoped<GoogleOAuthFlow>();
         builder.Services.AddRateLimiter(options =>
