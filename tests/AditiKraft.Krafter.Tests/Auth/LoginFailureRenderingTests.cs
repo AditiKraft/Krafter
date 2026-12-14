@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
@@ -21,6 +22,33 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class LoginFailureRenderingTests
 {
+    [Theory]
+    [InlineData("/account/passkeys?tab=security", false, "/account/passkeys?tab=security")]
+    [InlineData("/account/passkeys?tab=security", true, "/account/passkeys?tab=security")]
+    [InlineData("/login?ReturnUrl=%2Fusers%3Ffilter%3Dactive", false, "/users?filter=active")]
+    [InlineData("/login?ReturnUrl=%2F%2Foutside.example.test", true, "/")]
+    [InlineData("/Account/Login", false, "/")]
+    public async Task PasskeySignInReturnsToTheRequestedLocalPage(string path, bool requireMfa, string expected)
+    {
+        await using var page = new LoginPage("https://blue.example.test" + path, authenticated: false);
+        page.Browser.PasskeysSupported = true;
+        page.Authentication.ChallengeOnLogin = requireMfa;
+        await page.RenderAsync();
+
+        await page.RunAsync(async () =>
+        {
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            if (requireMfa)
+            {
+                Assert.Null(page.Navigation.Target);
+                TwoFactorRequest request = page.VerificationForm.Data;
+                request.Code = "123456";
+                await page.VerificationForm.Submit.InvokeAsync(request);
+            }
+            Assert.Equal(expected, page.Navigation.Target);
+        });
+    }
+
     [Fact]
     public async Task UnsupportedBrowserKeepsTheSignInFormAvailable()
     {
@@ -176,7 +204,7 @@ public sealed class LoginFailureRenderingTests
     public async Task CancelingPasswordMfaReturnsToTheFormWithAnEmptyPassword()
     {
         await using var page = new LoginPage("", "/users", authenticated: false);
-        page.Authentication.ChallengeOnPasswordLogin = true;
+        page.Authentication.ChallengeOnLogin = true;
         await page.RenderAsync();
         await page.RunAsync(async () =>
         {
@@ -283,18 +311,24 @@ public sealed class LoginFailureRenderingTests
         private bool rendererDisposed;
         public Navigation Navigation { get; }
         public CompletedAuthentication Authentication { get; } = new();
+        public LoginJavaScript Browser { get; } = new();
         public HtmlRootComponent Root { get; private set; }
 
         public LoginPage(string error, string returnUrl, bool authenticated, bool darkTheme = false)
+            : this(QueryHelpers.AddQueryString("https://blue.example.test/login",
+                new Dictionary<string, string?> { ["error"] = error, ["ReturnUrl"] = returnUrl }), authenticated, darkTheme)
+        {
+        }
+
+        public LoginPage(string uri, bool authenticated, bool darkTheme = false)
         {
             this.authenticated = authenticated;
-            Navigation = new Navigation(QueryHelpers.AddQueryString("https://blue.example.test/login",
-                new Dictionary<string, string?> { ["error"] = error, ["ReturnUrl"] = returnUrl }));
+            Navigation = new Navigation(uri);
             var registrations = new ServiceCollection();
             registrations.AddLogging();
             registrations.AddSingleton<NavigationManager>(Navigation);
-            registrations.AddSingleton<IJSRuntime, NoJavaScript>();
-            registrations.AddSingleton<IPasskeyLoginApi, UnusedPasskeys>();
+            registrations.AddSingleton<IJSRuntime>(Browser);
+            registrations.AddSingleton<IPasskeyLoginApi, PasskeyOptionsApi>();
             registrations.AddSingleton<IAuthenticationService>(Authentication);
             registrations.AddSingleton<ThemeService>();
             registrations.AddSingleton<ThemeManager>();
@@ -360,8 +394,8 @@ public sealed class LoginFailureRenderingTests
                     services.GetRequiredService<ISessionStorageService>());
                 // The fixture supplies decoded routable parameters; rendering and user handlers are production code.
                 var query = QueryHelpers.ParseQuery(new Uri(navigation.Uri).Query);
-                typeof(Login).GetProperty(nameof(Login.Error))!.SetValue(login, query["error"].ToString());
-                typeof(Login).GetProperty(nameof(Login.ReturnUrl))!.SetValue(login, query["ReturnUrl"].ToString());
+                typeof(Login).GetProperty(nameof(Login.Error))!.SetValue(login, query.GetValueOrDefault("error").ToString());
+                typeof(Login).GetProperty(nameof(Login.ReturnUrl))!.SetValue(login, query.GetValueOrDefault("ReturnUrl").ToString());
                 component = login;
             }
             else component = (IComponent)ActivatorUtilities.CreateInstance(services, type);
@@ -385,12 +419,13 @@ public sealed class LoginFailureRenderingTests
         public string? VerifiedCode { get; private set; }
         public bool VerifiedWithRecoveryCode { get; private set; }
         public event Action<string?>? LoginChange { add { } remove { } }
-        public bool ChallengeOnPasswordLogin { get; set; }
-        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
-        public Task<bool> LoginAsync(TokenRequest model)
+        public bool ChallengeOnLogin { get; set; }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => CompleteLoginAsync();
+        public Task<bool> LoginAsync(TokenRequest model) => CompleteLoginAsync();
+        private Task<bool> CompleteLoginAsync()
         {
-            if (ChallengeOnPasswordLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
-            return Task.FromResult(!ChallengeOnPasswordLogin);
+            if (ChallengeOnLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
+            return Task.FromResult(!ChallengeOnLogin);
         }
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) => Task.FromResult(true);
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery)
@@ -405,17 +440,23 @@ public sealed class LoginFailureRenderingTests
         public void CancelTwoFactor() { PendingChallenge = null; ErrorMessage = null; }
     }
 
-    private sealed class UnusedPasskeys : IPasskeyLoginApi
+    private sealed class PasskeyOptionsApi : IPasskeyLoginApi
     {
         public Task<Response<PasskeyOptionsResponse>> LoginOptionsAsync(string? browserProof = null, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+            => Task.FromResult(Response<PasskeyOptionsResponse>.Success(new("ceremony", "{}")));
         public Task<Response<LoginResponse>> LoginAsync(PasskeyLoginRequest request, string? browserProof = null, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 
-    private sealed class NoJavaScript : IJSRuntime
+    private sealed class LoginJavaScript : IJSRuntime
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+        public bool PasskeysSupported { get; set; }
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => identifier switch
+        {
+            "krafterPasskeys.supported" => ValueTask.FromResult((TValue)(object)PasskeysSupported),
+            "krafterPasskeys.prompt" => ValueTask.FromResult(JsonSerializer.Deserialize<TValue>("""{"credentialJson":"{}"}""", JsonSerializerOptions.Web)!),
+            _ => ValueTask.FromResult(default(TValue)!)
+        };
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
     }
 }

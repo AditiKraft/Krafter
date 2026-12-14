@@ -40,6 +40,41 @@ public sealed class PasskeyBrowserBindingTests
     }
 
     [Theory]
+    [InlineData("/api/passkeys/login-options", "/api/passkeys/login")]
+    [InlineData("/api/passkeys/registration-options", "/api/passkeys/register")]
+    public async Task ConcurrentFirstPromptsUseIndependentCookiesAsync(string begin, string finish)
+    {
+        var middleware = new PasskeyBrowserMiddleware(_ => Task.CompletedTask);
+        const string tabHeader = "X-Krafter-Passkey-Tab";
+        string first = Guid.NewGuid().ToString("N");
+        string second = Guid.NewGuid().ToString("N");
+
+        async Task<SetCookieHeaderValue> StartAsync(string tab)
+        {
+            HttpContext request = Request(begin);
+            request.Request.Headers[tabHeader] = tab;
+            await middleware.InvokeAsync(request);
+            return SetCookieHeaderValue.Parse(Assert.Single(request.Response.Headers.SetCookie)!);
+        }
+
+        // Neither request has a cookie yet. Both responses reach the same browser cookie jar.
+        var left = await StartAsync(first);
+        var right = await StartAsync(second);
+        Assert.NotEqual(left.Name, right.Name);
+        Assert.NotEqual(left.Value, right.Value);
+        Assert.True(left.MaxAge >= TimeSpan.FromMinutes(5));
+        string cookies = $"{left.Name}={left.Value}; {right.Name}={right.Value}";
+        foreach (var (tab, cookie) in new[] { (first, left), (second, right) })
+        {
+            HttpContext completion = Request(finish);
+            completion.Request.Headers[tabHeader] = tab;
+            completion.Request.Headers.Cookie = cookies;
+            await middleware.InvokeAsync(completion);
+            Assert.Equal(cookie.Value.ToString(), completion.Request.Headers["X-Krafter-Passkey-Browser"].ToString());
+        }
+    }
+
+    [Theory]
     [InlineData("https://other.example", "1")]
     [InlineData("https://ui.example", "")]
     public async Task InvalidPostIsRejectedBeforeIssuingACookie(string origin, string marker)

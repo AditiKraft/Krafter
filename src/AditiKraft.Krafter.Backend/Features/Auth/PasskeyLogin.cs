@@ -23,7 +23,9 @@ public sealed class PasskeyLogin
             if (id is null) return denied;
             return await AccountAuthenticationTransaction.RunAsync(db, tenant.Tenant.Id!, id, async () =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var user = await users.FindByIdAsync(id);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (user is null || !await twoFactor.EligibleAsync(user, cancellationToken)) return denied;
 
                 var verified = await ceremonies.FinishLoginAsync(user, browserProof, request.CeremonyId,

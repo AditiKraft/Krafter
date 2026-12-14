@@ -22,6 +22,13 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
     private bool disposed;
     private bool changingCredentials;
     private IDisposable? guardRegistration;
+    private bool HasProof => status switch
+    {
+        null => false,
+        { IsEnabled: true } => !string.IsNullOrWhiteSpace(proof.Code),
+        { HasPassword: true } => !string.IsNullOrEmpty(proof.Password),
+        _ => !string.IsNullOrEmpty(proof.EnrollmentEmailId) && !string.IsNullOrWhiteSpace(proof.Code)
+    };
     private string? GuardMessage => changingCredentials
         ? "Please wait while your passkey settings are saved."
         : signInMessage is not null ? "Select Sign in again to continue." : null;
@@ -64,6 +71,7 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
 
     private Task AddAsync() => WhileIdleAsync(async () =>
     {
+        if (!HasProof) return;
         string name = newName.Trim();
         if (name.Length == 0) { error = "Enter a name for the passkey."; return; }
 
@@ -110,8 +118,9 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
 
     private Task DeleteAsync(UserPasskeyDto key) => WhileIdleAsync(async () =>
     {
+        if (!HasProof) return;
         var options = new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" };
-        if (await dialogs.Confirm("Delete this passkey from your account? You will need another sign-in method.", "Delete passkey", options) != true || disposed) return;
+        if (await dialogs.Confirm("Delete this passkey and sign out on all devices? You will need another sign-in method.", "Delete passkey", options) != true || disposed) return;
         changingCredentials = true;
         StateHasChanged();
         var result = await AuthApiErrors.CallAsync(() => api.DeleteAsync(new DeletePasskeyRequest

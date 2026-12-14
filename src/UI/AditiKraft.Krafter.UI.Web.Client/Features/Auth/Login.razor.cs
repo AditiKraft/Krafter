@@ -124,18 +124,22 @@ public partial class Login(
         }
     }
 
-    private async Task CreateToken(TokenRequest loginArgs)
+    private void PrepareSignIn()
     {
-        if (isBusy) return;
         passkeyError = null;
         Error = null;
         sessionCheckError = null;
+        // AuthorizeRouteView can show Login in place on a protected route.
         if (string.IsNullOrEmpty(ReturnUrl))
         {
-            var uri = new Uri(navigationManager.Uri);
-            ReturnUrl = uri.PathAndQuery;
+            ReturnUrl = new Uri(navigationManager.Uri).PathAndQuery;
         }
+    }
 
+    private async Task CreateToken(TokenRequest loginArgs)
+    {
+        if (isBusy) return;
+        PrepareSignIn();
         isBusy = true;
         bool isSuccess = await authenticationService.LoginAsync(loginArgs);
         if (isSuccess || authenticationService.PendingChallenge is not null)
@@ -153,10 +157,8 @@ public partial class Login(
     private async Task SignInWithPasskeyAsync()
     {
         if (isBusy) return;
+        PrepareSignIn();
         isBusy = true;
-        Error = null;
-        passkeyError = null;
-        sessionCheckError = null;
         try
         {
             passkeyPrompt ??= new BrowserPasskeyPrompt(Js);
@@ -204,14 +206,7 @@ public partial class Login(
     private async Task StartGoogleLogin()
     {
         if (isBusy) return;
-        passkeyError = null;
-        Error = null;
-        sessionCheckError = null;
-        if (string.IsNullOrEmpty(ReturnUrl))
-        {
-            var uri = new Uri(navigationManager.Uri);
-            ReturnUrl = uri.PathAndQuery;
-        }
+        PrepareSignIn();
 
         string nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         await sessionStorage.SetItemAsStringAsync("krafter-google-browser-nonce", nonce);

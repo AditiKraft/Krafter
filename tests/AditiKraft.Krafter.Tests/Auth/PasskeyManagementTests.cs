@@ -53,12 +53,54 @@ public sealed class PasskeyManagementTests
         var principal = MfaHarness.Principal(login.Data!.Tokens!);
         var begin = ActivatorUtilities.CreateInstance<BeginPasskeyRegistration.Handler>(scope.Services);
 
+        var empty = await begin.BeginAsync(principal, new(), AuthTransactionStore.NewSecret(), default);
+        Assert.Equal(403, empty.StatusCode);
+        Assert.Equal(0, await scope.Db.Users.Where(x => x.Id == user.Id).Select(x => x.AccessFailedCount).SingleAsync());
+
         var result = await begin.BeginAsync(principal, new() { Password = "incorrect" },
             AuthTransactionStore.NewSecret(), default);
 
         Assert.Equal(403, result.StatusCode);
         Assert.Null(result.Data);
         Assert.Equal(1, await scope.Db.Users.Where(x => x.Id == user.Id).Select(x => x.AccessFailedCount).SingleAsync());
+    }
+
+    [PostgresMfaFact]
+    public async Task PasskeyChangesLeaveTheLastRecoveryCodeAvailableForSignInAsync()
+    {
+        using var harness = new MfaHarness(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES"));
+        using MfaScope scope = harness.Scope(Guid.NewGuid().ToString("N"));
+        await scope.Db.Database.MigrateAsync();
+        ApplicationUser user = await scope.AddUserAsync();
+        string key = await AddPasskeyAsync(scope, user);
+        (_, var codes) = await harness.EnrollAsync(scope, user);
+
+        async Task<ClaimsPrincipal> SignInAsync(string code)
+        {
+            var login = await scope.GoogleLoginAsync(user.Id);
+            var verified = await scope.Mfa.CompleteLoginAsync(new()
+            {
+                ChallengeId = login.Data!.Challenge!.Id, Code = code, UseRecoveryCode = true
+            }, "test");
+            Assert.False(verified.IsError, verified.Message);
+            return MfaHarness.Principal(verified.Data!);
+        }
+
+        foreach (string code in codes.SkipLast(2)) await SignInAsync(code);
+        var session = await SignInAsync(codes[^2]);
+        var proof = new TwoFactorManagementRequest { Code = codes[^1], UseRecoveryCode = true };
+        var begin = ActivatorUtilities.CreateInstance<BeginPasskeyRegistration.Handler>(scope.Services);
+        var delete = ActivatorUtilities.CreateInstance<DeletePasskey.Handler>(scope.Services);
+
+        var registration = await begin.BeginAsync(session, proof, AuthTransactionStore.NewSecret(), default);
+        Assert.Equal(403, registration.StatusCode);
+        Assert.Null(registration.Data);
+        var removal = await delete.DeleteAsync(session, new() { CredentialId = key, Proof = proof }, default);
+        Assert.Equal(403, removal.StatusCode);
+        Assert.True(await scope.Sessions.ValidateAsync(session));
+        Assert.Single(await scope.Users.GetPasskeysAsync(user));
+        Assert.Equal(1, (await scope.Mfa.StatusAsync(user.Id)).Data!.RecoveryCodesRemaining);
+        await SignInAsync(codes[^1]);
     }
 
     [PostgresMfaFact]
@@ -86,6 +128,7 @@ public sealed class PasskeyManagementTests
         Assert.Equal(401, (await delete.DeleteAsync(oldSession, proof, default)).StatusCode);
         Assert.Equal(403, (await delete.DeleteAsync(currentSession, new() { CredentialId = key,
             Proof = new() { Password = MfaHarness.Password } }, default)).StatusCode);
+        Assert.Equal(0, await scope.Db.Users.Where(x => x.Id == user.Id).Select(x => x.AccessFailedCount).SingleAsync());
         var list = ActivatorUtilities.CreateInstance<GetUserPasskeys.Handler>(scope.Services);
         Assert.Single((await list.GetAsync(currentSession, default)).Data!);
 

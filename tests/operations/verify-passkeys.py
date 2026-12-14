@@ -33,8 +33,10 @@ def verify(page, origin, email, password):
 
     sign_in_with_password(page)
     page.get_by_label("Passkey name", exact=True).fill(name)
+    add = page.get_by_role("button", name="Add passkey", exact=True)
+    expect(add).to_be_disabled()
     page.get_by_label("Current password", exact=True).fill(password)
-    page.get_by_role("button", name="Add passkey", exact=True).click()
+    add.click()
     sign_in_again()
 
     # Signing in through a new document also exercises cookie synchronization.
@@ -50,8 +52,10 @@ def verify(page, origin, email, password):
     page.get_by_role("button", name="Save name", exact=True).click()
     expect(page.get_by_text(renamed, exact=True)).to_be_visible()
 
+    delete = page.get_by_role("listitem").filter(has_text=renamed).get_by_role("button", name="Delete", exact=True)
+    expect(delete).to_be_disabled()
     page.get_by_label("Current password", exact=True).fill(password)
-    page.get_by_role("listitem").filter(has_text=renamed).get_by_role("button", name="Delete", exact=True).click()
+    delete.click()
     page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
     stale_sign_in = page.get_by_role("button", name="Sign in again", exact=True)
     expect(stale_sign_in).to_be_visible()
@@ -60,8 +64,9 @@ def verify(page, origin, email, password):
     current = page.context.new_page()
     sign_in_with_password(current)
     current.get_by_label("Passkey name", exact=True).wait_for()
+    old_document = page.evaluate("performance.timeOrigin")
     stale_sign_in.click()
-    page.wait_for_function("location.pathname !== '/account/passkeys'")
+    page.wait_for_function("previous => performance.timeOrigin !== previous", arg=old_document)
     current.reload()
     current.get_by_label("Passkey name", exact=True).wait_for()
     expect(current.get_by_text(renamed, exact=True)).to_have_count(0)

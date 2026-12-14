@@ -17,7 +17,7 @@
     @if (signInMessage is not null)
     {
         <p role="status">@signInMessage Your sessions have been revoked. Sign in again to continue.</p>
-        <RadzenButton Text="Sign in again" Click="@(() => navigation.NavigateTo("/login"))" Disabled="@busy" />
+        <RadzenButton Text="Sign in again" Click="@(() => navigation.NavigateTo("/login", forceLoad: true))" Disabled="@busy" />
     }
     else if (passkeys is null || status is null)
     {
@@ -39,6 +39,7 @@
         }
         else
         {
+            <p>To enable Delete, enter your password or code under <strong>Verify your identity</strong> below.</p>
             <ul>
                 @foreach (var key in passkeys)
                 {
@@ -55,7 +56,7 @@
                             <strong>@key.Name</strong>
                             <span>Added @key.CreatedAt.ToLocalTime().ToString("d")</span>
                             <RadzenButton Text="Rename" Click="@(() => StartRename(key))" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
-                            <RadzenButton Text="Delete" Click="@(() => DeleteAsync(key))" Disabled="@busy" ButtonStyle="ButtonStyle.Danger" />
+                            <RadzenButton Text="Delete" Click="@(() => DeleteAsync(key))" Disabled="@(busy || !HasProof)" ButtonStyle="ButtonStyle.Danger" />
                         }
                     </li>
                 }
@@ -67,16 +68,21 @@
         @if (status.IsEnabled)
         {
             <RadzenLabel Text="Authenticator or recovery code" Component="PasskeyProofCode" />
-            <RadzenTextBox Name="PasskeyProofCode" @bind-Value="proof.Code" autocomplete="one-time-code" Disabled="@busy" />
+            <RadzenTextBox Name="PasskeyProofCode" @bind-Value="proof.Code" Immediate="true" autocomplete="one-time-code" Disabled="@busy" />
             <div class="rz-my-2">
                 <RadzenCheckBox Name="PasskeyUseRecovery" @bind-Value="proof.UseRecoveryCode" Disabled="@busy" />
                 <RadzenLabel Text="Use a recovery code" Component="PasskeyUseRecovery" />
             </div>
+            @if (proof.UseRecoveryCode)
+            {
+                <p role="status">Starting passkey registration uses a recovery code even if you cancel.
+                    If you have only one left, generate new codes in <a href="/account/two-factor">Two-factor authentication</a> first.</p>
+            }
         }
         else if (status.HasPassword)
         {
             <RadzenLabel Text="Current password" Component="PasskeyPassword" />
-            <RadzenPassword Name="PasskeyPassword" @bind-Value="proof.Password" autocomplete="current-password" Disabled="@busy" />
+            <RadzenPassword Name="PasskeyPassword" @bind-Value="proof.Password" Immediate="true" autocomplete="current-password" Disabled="@busy" />
         }
         else
         {
@@ -86,14 +92,14 @@
             {
                 <p role="status">Enter the eight-digit code sent to your email. It expires at @emailExpires.ToLocalTime().ToString("t").</p>
                 <RadzenLabel Text="Email verification code" Component="PasskeyEmailCode" />
-                <RadzenTextBox Name="PasskeyEmailCode" @bind-Value="proof.Code" autocomplete="one-time-code" inputmode="numeric" Disabled="@busy" />
+                <RadzenTextBox Name="PasskeyEmailCode" @bind-Value="proof.Code" Immediate="true" autocomplete="one-time-code" inputmode="numeric" Disabled="@busy" />
             }
         }
 
         <h2 class="rz-mt-4">Add a passkey</h2>
         <p>Give the passkey a name you will recognize, such as “My phone”.</p>
         <RadzenLabel Text="Passkey name" Component="NewKeyName" />
-        <RadzenTextBox Name="NewKeyName" @bind-Value="newName" MaxLength="100" Disabled="@busy" />
-        <RadzenButton Text="Add passkey" Click="@AddAsync" Disabled="@(busy || string.IsNullOrWhiteSpace(newName))" />
+        <RadzenTextBox Name="NewKeyName" @bind-Value="newName" Immediate="true" MaxLength="100" Disabled="@busy" />
+        <RadzenButton Text="Add passkey" Click="@AddAsync" Disabled="@(busy || !HasProof || string.IsNullOrWhiteSpace(newName))" />
     }
 </RadzenCard>

@@ -11,6 +11,8 @@ A passkey lets you sign in with your device PIN, biometrics, or a security key. 
 
 You can keep up to ten passkeys. Open the same account page to rename a key or delete a lost key. Deleting a key requires identity verification and revokes existing sessions. You can still sign in with your existing password or linked Google account. A device or password manager may keep its local entry after you delete a key from Krafter.
 
+If you use a recovery code, starting registration spends it even if you cancel the device prompt. Krafter keeps your last recovery code available for sign-in. To add or delete a passkey with only one code left, use your authenticator or generate new codes under **Account → Two-factor authentication** first.
+
 ## Deployment
 
 - Apply the `AddPasskeys` migration to each application database before deploying the application. It adds the `AspNetUserPasskeys` table. The tenant registry reuses the existing Google login transaction table for short-lived challenges.
@@ -20,6 +22,6 @@ You can keep up to ten passkeys. Open the same account page to rename a key or d
 
 ## Authentication flow
 
-The browser calls the passkey endpoints under `/api/passkeys` on the UI host. Registration and sign-in each start with a one-use challenge that expires after five minutes. A host-only, HttpOnly cookie binds both requests to the browser. In split-host deployments, the UI host forwards that binding to the backend. Registration also binds the challenge to the signed-in account, session, and tenant.
+The browser calls the passkey endpoints under `/api/passkeys` on the UI host. Registration and sign-in each start with a one-use challenge that expires after five minutes. Each tab selects a separate short-lived, host-only, HttpOnly cookie so simultaneous prompts can finish independently. In split-host deployments, the UI host forwards that binding to the backend. Registration also binds the challenge to the signed-in account, login email, session, and tenant. If the login email changes during setup, start again.
 
 The backend uses ASP.NET Core Identity’s `IPasskeyHandler<ApplicationUser>` to verify the browser response. A verified assertion continues through Krafter’s primary login flow. Clients receive the same `Response<LoginResponse>` contract as password sign-in and must complete any pending 2FA challenge before receiving tokens.

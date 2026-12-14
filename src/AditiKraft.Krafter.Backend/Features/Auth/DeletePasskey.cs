@@ -16,8 +16,8 @@ public sealed class DeletePasskey
             {
                 var credential = await accounts.FindCredentialAsync(user, request.CredentialId, cancellationToken);
                 if (credential is null) return Response.NotFound("Passkey not found.");
-                if (!await twoFactor.ManagementProofAsync(user, request.Proof, principal, cancellationToken))
-                    return Response.Forbidden(PasskeyAccounts.VerifyAccount);
+                string? error = await accounts.VerifyChangeAsync(user, request.Proof, principal, cancellationToken);
+                if (error is not null) return Response.Forbidden(error);
 
                 db.UserPasskeys.Remove(credential);
                 await twoFactor.RevokeSessionsAsync(user, cancellationToken);

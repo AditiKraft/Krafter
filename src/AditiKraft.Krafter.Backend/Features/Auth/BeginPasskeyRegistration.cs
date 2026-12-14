@@ -11,7 +11,7 @@ namespace AditiKraft.Krafter.Backend.Features.Auth;
 
 public sealed class BeginPasskeyRegistration
 {
-    internal sealed class Handler(PasskeyAccounts accounts, PasskeyCeremonies ceremonies, TwoFactorService twoFactor,
+    internal sealed class Handler(PasskeyAccounts accounts, PasskeyCeremonies ceremonies,
         ApplicationDbContext db) : IScopedHandler
     {
         public Task<Response<PasskeyOptionsResponse>> BeginAsync(ClaimsPrincipal principal, TwoFactorManagementRequest proof,
@@ -22,8 +22,8 @@ public sealed class BeginPasskeyRegistration
                 if (string.IsNullOrEmpty(session)) return Response<PasskeyOptionsResponse>.Unauthorized("Sign in again to add a passkey.");
                 if (await db.UserPasskeys.CountAsync(x => x.UserId == user.Id, cancellationToken) >= PasskeyAccounts.MaximumCredentials)
                     return Response<PasskeyOptionsResponse>.BadRequest("Remove a passkey before adding another.");
-                if (!await twoFactor.ManagementProofAsync(user, proof, principal, cancellationToken))
-                    return Response<PasskeyOptionsResponse>.Forbidden(PasskeyAccounts.VerifyAccount);
+                string? error = await accounts.VerifyChangeAsync(user, proof, principal, cancellationToken);
+                if (error is not null) return Response<PasskeyOptionsResponse>.Forbidden(error);
 
                 var options = await ceremonies.BeginRegistrationAsync(user, session, browserProof, cancellationToken);
                 return Response<PasskeyOptionsResponse>.Success(new(options.CeremonyId, options.OptionsJson));

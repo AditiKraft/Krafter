@@ -36,12 +36,14 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         string sessionBinding, string browserProof, CancellationToken cancellationToken)
     {
         HttpContext context = GetPublicContext();
+        cancellationToken.ThrowIfCancellationRequested();
         PasskeyCreationOptionsResult options = await handler.MakeCreationOptionsAsync(new PasskeyUserEntity
         {
             Id = user.Id,
             Name = user.UserName ?? user.Id,
             DisplayName = user.Name ?? user.UserName ?? user.Id
         }, context);
+        cancellationToken.ThrowIfCancellationRequested();
         string proof = Bind(context, browserProof, user, sessionBinding);
         string id = await StoreAsync(Registration, proof, options.AttestationState!, cancellationToken);
         return (id, options.CreationOptionsJson);
@@ -54,10 +56,12 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         string proof = Bind(context, browserProof, user, sessionBinding);
         string? state = await transactions.TakeAsync<string>(ceremonyId, Registration, proof, TenantId, cancellationToken);
         if (state is null) return null;
+        cancellationToken.ThrowIfCancellationRequested();
         PasskeyAttestationResult result = await handler.PerformAttestationAsync(new PasskeyAttestationContext
         {
             HttpContext = context, AttestationState = state, CredentialJson = credentialJson
         });
+        cancellationToken.ThrowIfCancellationRequested();
         return result.Succeeded && result.UserEntity.Id == user.Id ? result.Passkey : null;
     }
 
@@ -65,7 +69,9 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         CancellationToken cancellationToken)
     {
         HttpContext context = GetPublicContext();
+        cancellationToken.ThrowIfCancellationRequested();
         PasskeyRequestOptionsResult options = await handler.MakeRequestOptionsAsync(null, context);
+        cancellationToken.ThrowIfCancellationRequested();
         string id = await StoreAsync(Login, Bind(context, browserProof), options.AssertionState!, cancellationToken);
         return (id, options.RequestOptionsJson);
     }
@@ -100,10 +106,12 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         string? state = await transactions.TakeAsync<string>(ceremonyId, Login, Bind(context, browserProof),
             TenantId, cancellationToken);
         if (state is null) return null;
+        cancellationToken.ThrowIfCancellationRequested();
         PasskeyAssertionResult<ApplicationUser> result = await handler.PerformAssertionAsync(new PasskeyAssertionContext
         {
             HttpContext = context, AssertionState = state, CredentialJson = credentialJson
         });
+        cancellationToken.ThrowIfCancellationRequested();
         return result.Succeeded && result.User.Id == user.Id && result.User.TenantId == TenantId
             ? result.Passkey : null;
     }
@@ -132,7 +140,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         AuthTransactionStore.Hash(JsonSerializer.Serialize(new
         {
             browserProof, context.Request.Scheme, Host = context.Request.Host.Value, UserId = user?.Id,
-            Version = user?.AuthenticationVersion, session
+            Version = user?.AuthenticationVersion, NormalizedEmail = user?.NormalizedEmail, session
         }));
 
     private HttpContext GetPublicContext()

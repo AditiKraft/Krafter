@@ -33,19 +33,23 @@ public sealed class PasskeyBrowserMiddleware(RequestDelegate next)
             // Both UI hosts derive the backend header from the same host-only browser cookie.
             // Always replace any value supplied by the caller before forwarding the request.
             request.Headers.Remove(BrowserHeader);
-            string? proof = request.Cookies[CookieName];
+            // The tab ID only selects a cookie. The proof always comes from the server.
+            string cookieName = Guid.TryParseExact(request.Headers["X-Krafter-Passkey-Tab"].ToString(), "N", out Guid tab)
+                ? $"{CookieName}.{tab:N}" : CookieName;
+            string? proof = request.Cookies[cookieName];
             if (proof is not { Length: 64 } || !proof.All(char.IsAsciiHexDigit))
             {
                 proof = null;
             }
             var path = new PathString(operation.Value?.TrimEnd('/'));
             bool starting = path == "/login-options" || path == "/registration-options";
-            if (starting && proof is null)
+            if (starting)
             {
-                proof = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-                context.Response.Cookies.Append(CookieName, proof, new CookieOptions
+                proof ??= Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                context.Response.Cookies.Append(cookieName, proof, new CookieOptions
                 {
-                    HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", IsEssential = true
+                    HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", IsEssential = true,
+                    MaxAge = TimeSpan.FromMinutes(6)
                 });
             }
             if (proof is not null && (starting || path == "/login" || path == "/register"))

@@ -37,7 +37,7 @@ public sealed class PasskeyCeremonyTests
     }
 
     [OAuthPostgresFact]
-    public async Task RegistrationIsBoundToTheStartingBrowserTenantAccountVersionAndSession()
+    public async Task RegistrationIsBoundToTheStartingBrowserTenantAccountVersionEmailAndSession()
     {
         using var harness = new MfaHarness();
         using MfaScope blue = harness.Scope("blue");
@@ -71,6 +71,10 @@ public sealed class PasskeyCeremonyTests
         user.AuthenticationVersion++;
         await RejectWithoutConsuming(ceremonies, session, browser);
         user.AuthenticationVersion--;
+        string? originalEmail = user.NormalizedEmail;
+        user.NormalizedEmail = "CHANGED@EXAMPLE.COM";
+        await RejectWithoutConsuming(ceremonies, session, browser);
+        user.NormalizedEmail = originalEmail;
 
         Assert.Null(await ceremonies.FinishLoginAsync(user, browser, registration.CeremonyId, "{}", default));
         Assert.True(await state.GoogleLoginTransactions.AnyAsync(row => row.Id == rowId));
