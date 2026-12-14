@@ -166,6 +166,39 @@ public sealed class MfaSettingsNavigationTests
     }
 
     [Fact]
+    public async Task FailedCancellationKeepsTheSameEnrollmentAvailableForRetry()
+    {
+        await using var page = new SettingsPage(enabled: true);
+        await page.RenderAsync();
+        await page.ClickAsync("Replace authenticator");
+        page.Api.CancelResponse = Response.CustomError("Unable to cancel setup. Please try again.", 503);
+
+        await page.ClickAsync("Cancel setup");
+
+        Assert.Equal("test-enrollment", Assert.Single(page.Api.CancellationIds));
+        Assert.Equal(0, page.Api.StatusCount);
+        await page.RunAsync(() =>
+        {
+            Assert.Contains("Unable to cancel setup. Please try again.", page.Root.ToHtmlString());
+            Assert.Contains("test-key", page.Root.ToHtmlString());
+            Assert.False(page.Button("Cancel setup").Disabled);
+            return Task.CompletedTask;
+        });
+
+        page.Api.CancelResponse = Response.Success();
+        await page.ClickAsync("Cancel setup");
+
+        Assert.Equal(new[] { "test-enrollment", "test-enrollment" }, page.Api.CancellationIds);
+        Assert.Equal(1, page.Api.StatusCount);
+        await page.RunAsync(() =>
+        {
+            Assert.DoesNotContain("test-key", page.Root.ToHtmlString());
+            Assert.DoesNotContain("Unable to cancel setup", page.Root.ToHtmlString());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task FailedStatusRefreshAfterCancelDoesNotRestoreTheConsumedRecoveryCodeCount()
     {
         await using var page = new SettingsPage(enabled: true);
@@ -590,6 +623,8 @@ public sealed class MfaSettingsNavigationTests
             Response<TwoFactorSetupResponse>.Success(new("test-enrollment", "test-key", "<svg xmlns='http://www.w3.org/2000/svg'/>", DateTimeOffset.UtcNow.AddMinutes(5))));
         public Func<Task<Response<RecoveryCodesResponse>>> SecretResponse { get; set; } = () => Task.FromResult(Response<RecoveryCodesResponse>.Success(new(TestCodes)));
         public Func<Task<Response<TwoFactorStatusResponse>>>? StatusResponse { get; set; }
+        public Response CancelResponse { get; set; } = Response.Success();
+        public List<string> CancellationIds { get; } = [];
         public int RegenerationCount { get; private set; }
         public int DisableCount { get; private set; }
         public int StatusCount { get; private set; }
@@ -616,6 +651,11 @@ public sealed class MfaSettingsNavigationTests
                 RemainingRecoveryCodes--;
             }
             return response;
+        }
+        public Task<Response> CancelAsync(CancelTwoFactorEnrollmentRequest request, CancellationToken cancellationToken = default)
+        {
+            CancellationIds.Add(request.EnrollmentId);
+            return Task.FromResult(CancelResponse);
         }
         public Task<Response<RecoveryCodesResponse>> ConfirmAsync(TwoFactorRequest request, CancellationToken cancellationToken = default)
         {

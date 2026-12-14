@@ -64,8 +64,8 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
         if (AuthTokenService.NeedsRefresh(cachedToken))
         {
             bool refreshResult = await _authenticationService.RefreshAsync();
-            // The login form can accept a new sign-in directly. Never expire shared cookies while
-            // checking an old credential there; a different tab may already have replaced them.
+            // Let the login form or Google handoff finish before considering any session cleanup.
+            // A different tab may already have replaced the shared credentials.
             if (!refreshResult && !IsLoginPage() && await _localStorage.GetCachedAuthTokenAsync() == cachedToken)
             {
                 await _authenticationService.LogoutAsync("AuthenticationService Refresh Token 116", sessionVersion);
@@ -96,7 +96,8 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
     {
         string path = _navigation.ToAbsoluteUri(_navigation.Uri).AbsolutePath.TrimEnd('/');
         return path.Equals("/login", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/account/login", StringComparison.OrdinalIgnoreCase);
+            path.Equals("/account/login", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/google-complete", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ClaimsIdentity CreateIdentityFromUserInfo(UserInfo userInfo)

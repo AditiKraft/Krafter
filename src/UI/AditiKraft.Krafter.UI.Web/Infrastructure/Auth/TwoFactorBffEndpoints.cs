@@ -45,6 +45,11 @@ public static class TwoFactorBffEndpoints
         group.MapPost("/enrollment-email", async (ITwoFactorApi api, CancellationToken cancellationToken) =>
             Json(await ServerAuthApiErrors.CallAsync(() => api.RequestEnrollmentEmailAsync(cancellationToken), cancellationToken))).RequireAuthorization();
         group.MapPost("/setup", async (TwoFactorManagementRequest request, ITwoFactorApi api, CancellationToken cancellationToken) => Json(await ServerAuthApiErrors.CallAsync(() => api.SetupAsync(request, cancellationToken), cancellationToken))).RequireAuthorization();
+        group.MapPost("/cancel", async (CancelTwoFactorEnrollmentRequest request, ITwoFactorApi api, CancellationToken cancellationToken) =>
+        {
+            Response result = await ServerAuthApiErrors.CallAsync(() => api.CancelAsync(request, cancellationToken), cancellationToken);
+            return Results.Json(result, statusCode: result.StatusCode);
+        }).RequireAuthorization();
         group.MapPost("/confirm", async (TwoFactorRequest request, ITwoFactorApi api, CancellationToken cancellationToken) => Json(await ServerAuthApiErrors.CallAsync(() => api.ConfirmAsync(request, cancellationToken), cancellationToken))).RequireAuthorization();
         group.MapPost("/recovery-codes", async (TwoFactorManagementRequest request, ITwoFactorApi api, CancellationToken cancellationToken) => Json(await ServerAuthApiErrors.CallAsync(() => api.RegenerateAsync(request, cancellationToken), cancellationToken))).RequireAuthorization();
         group.MapPost("/disable", async (TwoFactorManagementRequest request, ITwoFactorApi api, CancellationToken cancellationToken) =>

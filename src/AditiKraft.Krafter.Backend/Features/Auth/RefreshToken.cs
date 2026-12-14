@@ -133,6 +133,7 @@ public sealed class RefreshToken
                     [FromServices] Handler handler,
                     CancellationToken cancellationToken) =>
                 {
+                    context.Response.Headers.CacheControl = "no-store";
                     string? ipAddress = GetIpAddress(context);
                     Response<TokenResponse> res =
                         await handler.RefreshTokenAsync(request, ipAddress!, cancellationToken);

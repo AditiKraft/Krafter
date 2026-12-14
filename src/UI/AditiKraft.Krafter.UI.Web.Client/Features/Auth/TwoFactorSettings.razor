@@ -140,6 +140,8 @@
     {
         status = null;
         error = null;
+        // Remove a canceled setup key from the page while the status request is pending.
+        StateHasChanged();
         Response<TwoFactorStatusResponse> result = await AuthApiErrors.CallAsync(() => Api.StatusAsync());
         if (result.IsError)
         {
@@ -320,13 +322,22 @@
 
     private async Task CancelSetupAsync()
     {
-        if (busy)
+        if (busy || setup is null)
         {
             return;
         }
         busy = true;
+        error = null;
         try
         {
+            var request = new CancelTwoFactorEnrollmentRequest { EnrollmentId = setup.EnrollmentId };
+            Response result = await AuthApiErrors.CallAsync(() => Api.CancelAsync(request));
+            if (result.IsError)
+            {
+                error = result.Message ?? "Unable to cancel setup. Please try again.";
+                return;
+            }
+
             setup = null;
             confirmation.Code = string.Empty;
             confirmation.ChallengeId = string.Empty;

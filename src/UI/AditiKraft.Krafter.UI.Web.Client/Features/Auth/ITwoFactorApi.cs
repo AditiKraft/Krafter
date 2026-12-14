@@ -12,6 +12,8 @@ public interface ITwoFactorApi
     Task<Response<TwoFactorChallengeResponse>> RequestEnrollmentEmailAsync(CancellationToken cancellationToken = default);
     [Post("/api/two-factor/setup")]
     Task<Response<TwoFactorSetupResponse>> SetupAsync([Body] TwoFactorManagementRequest request, CancellationToken cancellationToken = default);
+    [Post("/api/two-factor/cancel")]
+    Task<Response> CancelAsync([Body] CancelTwoFactorEnrollmentRequest request, CancellationToken cancellationToken = default);
     [Post("/api/two-factor/confirm")]
     Task<Response<RecoveryCodesResponse>> ConfirmAsync([Body] TwoFactorRequest request, CancellationToken cancellationToken = default);
     [Post("/api/two-factor/disable")]

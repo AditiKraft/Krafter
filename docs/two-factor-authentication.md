@@ -7,7 +7,7 @@ Krafter supports optional TOTP authenticator enrollment for each tenant user. Us
 1. Sign in and open the two-factor settings page.
 2. Verify your current password. For a Google-only account, sign in with Google within the last five minutes, choose **Send verification code** and enter the eight-digit code delivered to the verified account email in the same browser tab. Use the code before the deadline shown in the email and settings page. It expires five minutes after Google sign-in or five minutes after the code request, whichever comes first. A new code can be requested after one minute and replaces the previous one. Configure SMTP for this workflow. The email code authorizes initial enrollment only. It cannot sign in, replace or disable an authenticator, or recover an enrolled account.
 3. Scan the locally generated QR code with an authenticator, or enter the setup key manually.
-4. Enter a code to confirm enrollment. An existing authenticator remains active during replacement until the new authenticator is confirmed.
+4. Enter a code to confirm enrollment. An existing authenticator remains active during replacement until the new authenticator is confirmed. **Cancel setup** invalidates that pending setup on the server. It leaves any newer setup in another tab alone. A recovery code used to start replacement stays consumed.
 5. Save the ten recovery codes. They are displayed once and can be downloaded locally. No later endpoint can retrieve them in plaintext.
 6. Sign in again. A correct password or Google primary login now starts a separate second-factor step. Use an authenticator code or a single-use recovery code to complete it.
 
@@ -23,7 +23,7 @@ TOTP is useful protection against stolen passwords, but is not phishing-resistan
 
 ## Production key storage
 
-Authenticator seeds are encrypted with ASP.NET Core Data Protection using application-, tenant- and user-specific purposes. Persisted challenge identifiers and high-entropy recovery codes are hashed. Recovery codes contain 128 random bits; neither passwords nor TOTP seeds are derived from them.
+Authenticator seeds are encrypted with ASP.NET Core Data Protection using application-, tenant- and user-specific purposes. Persisted challenge identifiers and high-entropy recovery codes are hashed. Recovery codes contain 128 random bits. New batches use a `v1:` prefix and a Base64-encoded SHA-256 digest. Existing hexadecimal digests remain valid until redemption or replacement.
 
 Development uses the platform's per-user Data Protection key ring. **Production enrollment is unavailable until both settings below are supplied:**
 
@@ -41,7 +41,7 @@ No seed, setup URI, recovery code, login challenge or credential response should
 
 `POST /api/tokens` and `POST /api/external-auth/google` now return `Response<LoginResponse>`. Successful `Data` contains either `Tokens` (the existing completed `TokenResponse`) or `Challenge` (opaque ID plus expiry), never both. The second step, `POST /api/two-factor/login`, returns `Response<TokenResponse>` only after verification succeeds. Update external API clients for this contract change.
 
-Authenticated management routes are under `/api/two-factor`: `GET /status`, `POST /enrollment-email`, `POST /setup`, `POST /confirm`, `POST /disable`, and `POST /recovery-codes`. Mutating two-factor requests require `X-Krafter-Mfa: 1`; browser requests must also have the exact current-host origin. The split-host BFF and typed clients apply these rules. Never relax CORS to arbitrary origins or allow that header from untrusted origins.
+Authenticated management routes under `/api/two-factor` include `GET /status`, `POST /enrollment-email`, `POST /setup`, `POST /cancel`, `POST /confirm`, `POST /disable`, and `POST /recovery-codes`. To cancel, send the setup response’s `EnrollmentId` in the JSON body. Mutating two-factor requests require `X-Krafter-Mfa: 1`. Browser requests must also have the exact current-host origin. The split-host BFF and typed clients apply these rules. Never relax CORS to arbitrary origins or allow that header from untrusted origins.
 
 Login challenges expire five minutes after the backend verifies the password or Google identity and allow at most five verification failures. The session’s `auth_time` records that primary verification time across MFA completion and token refresh. Per-account Identity failure/lockout state survives new challenges. Request-level throttling supplements the durable account limit. Split-host deployments must configure [trusted proxy addresses](url-configuration.md#trusted-reverse-proxies-and-client-addresses), including the UI server on Backend, to preserve independent client limits. Untrusted forwarding headers cannot select another client's limit. Correct primary authentication does not clear failed second-factor attempts before login finishes. PostgreSQL advisory transaction locks serialize account transitions across API replicas; process-local locks and cache get/remove pairs are not used for one-time proofs.
 
