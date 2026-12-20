@@ -13,7 +13,4 @@ public static class LocalAppState
     public static string DateTimeFormat { get; set; } = "dd/MM/yyyy hh:mm tt";
 
     public static string TimeFormat { get; set; } = "hh:mm tt";
-
-    public static string GoogleLoginReturnUrl { get; set; } = string.Empty;
-    //
 }

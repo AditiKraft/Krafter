@@ -1,0 +1,129 @@
+@page "/account/two-factor"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using AditiKraft.Krafter.Contracts.Contracts.Auth
+
+<PageTitle>Two-factor authentication</PageTitle>
+<NavigationLock ConfirmExternalNavigation="GuardNavigation" OnBeforeInternalNavigation="PreventRecoveryCodeLoss" />
+<RadzenCard Style="max-width:48rem; margin:1rem auto">
+    <h1>Two-factor authentication</h1>
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false" role="alert">@error</RadzenAlert>
+    }
+    @if (!string.IsNullOrEmpty(navigationWarning))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">@navigationWarning</RadzenAlert>
+    }
+    @if (recoveryCodes is not null)
+    {
+        <h2>Save your recovery codes</h2>
+        <p>Each code can be used once in place of your authenticator. Store them somewhere safe. These codes will not be shown again.</p>
+        <p>Your previous sessions have been revoked. After saving these codes, sign in again.</p>
+        <ul>
+            @foreach (string recoveryCode in recoveryCodes)
+            {
+                <li><code>@recoveryCode</code></li>
+            }
+        </ul>
+        <RadzenButton Text="Download recovery codes" Click="@DownloadCodesAsync" IsBusy="downloadingCodes" Disabled="signingOut" />
+        @if (downloadRequested)
+        {
+            <p role="status">Download requested. Check that the file was saved before confirming below.</p>
+        }
+        <div class="rz-my-3">
+            <RadzenCheckBox TValue="bool" Name="RecoveryCodesSaved" Value="recoveryCodesSaved" ValueChanged="@AcknowledgeSavedCodes" Disabled="@(downloadingCodes || signingOut)" />
+            <RadzenLabel Component="RecoveryCodesSaved" Text="I have saved these recovery codes in a safe place." />
+        </div>
+        <RadzenButton Text="I saved my codes — sign in again" Click="@SignInAgainAsync" IsBusy="signingOut" Disabled="@(!recoveryCodesSaved || downloadingCodes)" ButtonStyle="ButtonStyle.Light" />
+    }
+    else if (setup is not null)
+    {
+        <h2>Scan with your authenticator</h2>
+        <p>Scan this QR code in your authenticator app, or enter the setup key manually.</p>
+        <img src="@QrImage" alt="Authenticator enrollment QR code" width="240" height="240" />
+        <p>Setup key: <code>@setup.SharedKey</code></p>
+        <RadzenTemplateForm Data="@confirmation" Submit="@((TwoFactorRequest request) => ConfirmSetupAsync(request))">
+            <RadzenLabel Text="Six-digit authenticator code" Component="EnrollmentCode" />
+            <RadzenTextBox Name="EnrollmentCode" @bind-Value="confirmation.Code" Disabled="IsBusy" autocomplete="one-time-code" Style="width:100%" />
+            <RadzenButton ButtonType="ButtonType.Submit" Text="Verify and enable" IsBusy="IsBusy" class="rz-mt-3" />
+            <RadzenButton Text="Cancel setup" Click="@CancelSetupAsync" Disabled="IsBusy" ButtonStyle="ButtonStyle.Light" />
+        </RadzenTemplateForm>
+    }
+    else if (signInRequired)
+    {
+        <p>Two-factor authentication has been disabled. Sign in again to continue.</p>
+        <RadzenButton Text="Sign in again" Click="@SignInAgainAsync" IsBusy="signingOut" />
+    }
+    else if (status is null)
+    {
+        @if (error is null)
+        {
+            <p>Loading account security…</p>
+        }
+        else
+        {
+            <RadzenButton Text="Retry loading account security" Click="@RetryStatusAsync" IsBusy="IsBusy" />
+        }
+    }
+    else
+    {
+        <p>Status: <strong>@(status.IsEnabled ? "Enabled" : "Not enabled")</strong></p>
+        @if (status.IsEnabled)
+        {
+            <p>Recovery codes remaining: @status.RecoveryCodesRemaining</p>
+            @if (status.RecoveryReplacementExpiresAt is { } deadline)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
+                    You signed in with your last recovery code. To replace a lost authenticator, select <strong>Use a recovery code</strong>,
+                    enter that same code and choose <strong>Replace authenticator</strong> by @deadline.ToLocalTime().ToString("T") (your local time).
+                    You can start this setup once. Have your new authenticator ready before you begin.
+                </RadzenAlert>
+            }
+            else if (status.RecoveryCodesRemaining == 0)
+            {
+                <p>Use your authenticator to generate new recovery codes. If you lost it, contact support for account recovery.</p>
+            }
+            else
+            {
+                <p>Verify an unused authenticator code or a recovery code before changing these settings. If you just used a code, wait for the next code.</p>
+            }
+            <RadzenLabel Text="Authenticator or recovery code" Component="ManagementCode" />
+            <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" Disabled="IsBusy" autocomplete="one-time-code" Style="width:100%" />
+            <div class="rz-my-3">
+                <RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery"
+                                Disabled="@(IsBusy || (status.RecoveryCodesRemaining == 0 && status.RecoveryReplacementExpiresAt is null))" />
+                <RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" />
+            </div>
+            @if (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 1)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
+                    Starting a replacement uses your last recovery code, even if you cancel. Have your new authenticator ready.
+                </RadzenAlert>
+            }
+            <RadzenButton Text="Replace authenticator" Click="@BeginSetupAsync" IsBusy="IsBusy" />
+            <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="@(IsBusy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" class="rz-m-2" />
+            <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="@(IsBusy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" ButtonStyle="ButtonStyle.Danger" />
+        }
+        else
+        {
+            <p>Add an authenticator app to protect your account with a second verification step.</p>
+            @if (status.HasPassword)
+            {
+                <RadzenLabel Text="Current password" Component="EnrollmentPassword" />
+                <RadzenPassword Name="EnrollmentPassword" @bind-Value="proof.Password" Disabled="IsBusy" autocomplete="current-password" Style="width:100%" />
+            }
+            else
+            {
+                <p>Sign in with Google again if more than five minutes have passed. Then verify your account email to set up your first authenticator.</p>
+                <RadzenButton Text="Send verification code" Click="@SendEnrollmentEmailAsync" Disabled="IsBusy" ButtonStyle="ButtonStyle.Light" />
+                @if (proof.EnrollmentEmailId is not null)
+                {
+                    <p role="status">Enter the eight-digit code sent to your verified email. It expires at @enrollmentEmailExpiresAt.ToLocalTime().ToString("T") (your local time).</p>
+                    <RadzenLabel Text="Email verification code" Component="EnrollmentEmailCode" />
+                    <RadzenTextBox Name="EnrollmentEmailCode" @bind-Value="proof.Code" Disabled="IsBusy" autocomplete="one-time-code" inputmode="numeric" Style="width:100%" />
+                }
+            }
+            <RadzenButton Text="Set up authenticator" Click="@BeginSetupAsync" IsBusy="IsBusy" Disabled="@(!status.HasPassword && proof.EnrollmentEmailId is null)" class="rz-mt-3" />
+        }
+    }
+</RadzenCard>

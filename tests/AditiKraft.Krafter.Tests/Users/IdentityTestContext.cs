@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Roles.Common;
@@ -6,6 +7,8 @@ using AditiKraft.Krafter.Backend.Infrastructure.Jobs;
 using AditiKraft.Krafter.Backend.Infrastructure.Notifications;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Contracts.Common.Models;
+using AditiKraft.Krafter.Contracts.Common.Auth;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,11 +30,13 @@ internal sealed class IdentityTestContext : IAsyncDisposable
         services.AddSingleton<ITenantGetterService>(p => p.GetRequiredService<CurrentTenantService>());
         services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase(databaseName));
         services.AddDbContext<TenantDbContext>(options => options.UseInMemoryDatabase($"{databaseName}-tenants"));
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddIdentityCore<ApplicationUser>()
             .AddRoles<ApplicationRole>()
-            .AddEntityFrameworkStores<ApplicationDbContext>();
+            .AddEntityFrameworkStores<ApplicationDbContext>().AddDefaultTokenProviders();
         services.AddSingleton<RecordingJobService>();
         services.AddSingleton<IJobService>(p => p.GetRequiredService<RecordingJobService>());
+        services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserMutationService, UserMutationService>();
         _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         _scope = _provider.CreateAsyncScope();
@@ -45,6 +50,26 @@ internal sealed class IdentityTestContext : IAsyncDisposable
     public IUserMutationService Mutations => _scope.ServiceProvider.GetRequiredService<IUserMutationService>();
     public CurrentTenantService Tenant => _provider.GetRequiredService<CurrentTenantService>();
     public RecordingJobService Jobs => _provider.GetRequiredService<RecordingJobService>();
+    public ICurrentUser CurrentUser => _provider.GetRequiredService<ICurrentUser>();
+    public IUserService UserService => _scope.ServiceProvider.GetRequiredService<IUserService>();
+    public RolePermissionService RolePermissions => new(Db, Tenant, CurrentUser, UserService);
+    public string? ActorRoleId { get; private set; }
+
+    public async Task AuthorizeRoleClaimsAsync()
+    {
+        var role = await AddRoleAsync("ClaimManager");
+        var actor = await AddUserAsync("claim-manager@example.com");
+        ActorRoleId = role.Id;
+        Db.UserRoles.Add(new ApplicationUserRole { UserId = actor.Id, RoleId = role.Id });
+        Db.RoleClaims.Add(new ApplicationRoleClaim
+        { RoleId = role.Id, ClaimType = AppClaimTypes.Permission, ClaimValue = "Permissions.RoleClaims.Update" });
+        await Db.SaveChangesAsync();
+        SignIn(actor);
+    }
+
+    public void SignIn(ApplicationUser user)
+        => ((CurrentUser)_provider.GetRequiredService<ICurrentUser>()).SetCurrentUser(new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user.Id)], "test")));
 
     public void SetTenant(string id)
         => Tenant.SetTenant(new CurrentTenantDetails { Id = id, Name = id, TenantLink = $"https://{id}.example.com" });

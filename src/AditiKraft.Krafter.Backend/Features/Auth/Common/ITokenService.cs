@@ -1,13 +1,10 @@
 using AditiKraft.Krafter.Backend.Features.Users.Common;
-using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
 public interface ITokenService
 {
-    public Task<Response<TokenResponse>> GenerateTokensAndUpdateUser(string userId, string ipAddress);
-    public Task<TokenResponse> GenerateTokensAndUpdateUser(ApplicationUser user, string ipAddress);
+    Task<TokenResponse> IssueAsync(ApplicationUser user, string ipAddress,
+        TokenAuthentication authentication, CancellationToken cancellationToken = default);
 }
-
-

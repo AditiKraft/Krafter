@@ -4,7 +4,7 @@
     <PackageType>Template</PackageType>
     <!-- Keep the template packaging tool separate from application package versions. -->
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-    <PackageVersion>0.0.1</PackageVersion>
+    <PackageVersion>0.0.21</PackageVersion>
     <Version>$(PackageVersion)</Version>
     <PackageId>AditiKraft.Krafter.Templates</PackageId>
     <Title>AditiKraft Krafter Full-Stack Templates</Title>
@@ -28,6 +28,11 @@
     <NoDefaultExcludes>true</NoDefaultExcludes>
     
     <LocalizeTemplates>false</LocalizeTemplates>
+    <!-- Exclude deployment secrets from the package itself, not only template output.
+         Public certificate examples should use .cer or .crt, not private-key containers. -->
+    <TemplatePrivateFileExcludes>**/*.pfx;**/*.p12;**/*.pem;**/*.key;**/key-*.xml;**/appsettings.Local*.json;**/appsettings.*.Local.json;**/.env;**/.env.*;**/secrets.json</TemplatePrivateFileExcludes>
+    <!-- MSBuild globs are case-insensitive, including on Linux. Never repack prior artifacts. -->
+    <TemplateArtifactExcludes>**/*.nupkg;**/*.snupkg;**/nupkg/**;**/artifacts/**</TemplateArtifactExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="**\*" Exclude="**\bin\**;**\obj\**;**\.git\**;**\.vs\**;**\.idea\**;**\*.user;**\.DS_Store;**\.fallout\temp\**;AditiKraft.Krafter.Templates.csproj" />
+    <Content Include="**\*" Exclude="**\bin\**;**\obj\**;**\.git\**;**\.vs\**;**\.idea\**;**\*.user;**\.DS_Store;**\.fallout\temp\**;AditiKraft.Krafter.Templates.csproj;$(TemplatePrivateFileExcludes);$(TemplateArtifactExcludes)" />
     <Compile Remove="**\*" />
   </ItemGroup>
 

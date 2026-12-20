@@ -21,6 +21,9 @@ public static class AuthenticationRegistration
         services.AddOptions<JwtSettings>()
             .BindConfiguration($"SecuritySettings:{nameof(JwtSettings)}")
             .ValidateDataAnnotations()
+            .Validate<IHostEnvironment>((settings, environment) =>
+                    environment.IsDevelopment() || settings.HasPrivateSigningKey(),
+                "Configure a private SecuritySettings:JwtSettings:Key of at least 32 UTF-8 bytes outside Development; the public example key is not allowed.")
             .ValidateOnStart();
 
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
@@ -67,14 +70,19 @@ public static class AuthenticationRegistration
             })
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
+        services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromHours(1));
         services.Configure<SecuritySettings>(config.GetSection(nameof(SecuritySettings)));
         services.AddScoped<RolePermissionService>();
-        services.AddHttpClient<ExternalAuth.GoogleAuthClient>(client =>
+        IHttpClientBuilder googleClient = services.AddHttpClient<ExternalAuth.GoogleAuthClient>(client =>
         {
             client.DefaultRequestHeaders.Accept.Add(
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
             client.Timeout = TimeSpan.FromSeconds(30);
         });
+        // Authorization codes are one-use. A retry after a lost response cannot repeat the exchange safely.
+#pragma warning disable EXTEXP0001
+        googleClient.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
         return services.AddJwtAuth(config);
     }
 

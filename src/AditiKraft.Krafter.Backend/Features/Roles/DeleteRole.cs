@@ -34,6 +34,8 @@ public sealed class DeleteRole
             }
 
             role.IsDeleted = true;
+            // An edit loaded before deletion must fail Identity's full-row concurrency check.
+            role.ConcurrencyStamp = Guid.NewGuid().ToString();
             db.Roles.Update(role);
 
             List<ApplicationRoleClaim> krafterRoleClaims = await db.RoleClaims
@@ -45,7 +47,15 @@ public sealed class DeleteRole
                 krafterRoleClaim.IsDeleted = true;
             }
 
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                return Response.Conflict("The role changed. Reload it and try again.");
+            }
             return new Response();
         }
     }

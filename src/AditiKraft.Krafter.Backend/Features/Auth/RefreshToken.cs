@@ -1,30 +1,26 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
+using AditiKraft.Krafter.Backend.Common.Tenants;
+using AditiKraft.Krafter.Backend.Features.Auth.Common;
+using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Backend.Web;
 using AditiKraft.Krafter.Contracts.Common.Auth;
-using AditiKraft.Krafter.Backend.Features.Auth.Common;
-using AditiKraft.Krafter.Backend.Features.Users.Common;
-using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
-using AditiKraft.Krafter.Contracts.Common;
-using AditiKraft.Krafter.Contracts.Common.Extensions;
 using AditiKraft.Krafter.Contracts.Common.Models;
+using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth;
 
 public sealed class RefreshToken
 {
     internal sealed class Handler(
-        UserManager<ApplicationUser> userManager,
         ApplicationDbContext applicationDbContext,
         ITokenService tokenService,
-        IOptions<JwtSettings> jwtSettings
+        IOptions<JwtSettings> jwtSettings,
+        SessionValidator sessions,
+        ITenantGetterService tenant
     ) : IScopedHandler
     {
         private readonly JwtSettings _jwtSettings = jwtSettings.Value;
@@ -34,62 +30,47 @@ public sealed class RefreshToken
             string ipAddress,
             CancellationToken cancellationToken)
         {
-            ClaimsPrincipal? userPrincipal = GetPrincipalFromExpiredToken(request.Token);
-            if (userPrincipal is null)
+            cancellationToken.ThrowIfCancellationRequested();
+            string refreshProof = request.RefreshToken;
+            ClaimsPrincipal? principal = SessionTokenReader.Read(request.Token, _jwtSettings);
+            string? userId = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            string? tenantId = tenant.Tenant.Id;
+            if (principal is null || string.IsNullOrEmpty(refreshProof) || string.IsNullOrEmpty(userId) ||
+                string.IsNullOrEmpty(tenantId) || principal.FindFirstValue(AppClaimTypes.TenantId) != tenantId)
             {
                 return Response<TokenResponse>.Unauthorized("Invalid token.");
             }
 
-            string? userEmail = userPrincipal.GetEmail();
-
-            if (string.IsNullOrEmpty(userEmail))
+            return await AccountAuthenticationTransaction.RunAsync(applicationDbContext, tenantId, userId, async () =>
             {
-                return Response<TokenResponse>.Unauthorized("Invalid token.");
-            }
+                // The signed claims are fixed. Account state and the stored credential can change while we wait.
+                if (await sessions.FindValidSessionAsync(principal, cancellationToken) is not { } session)
+                {
+                    return Response<TokenResponse>.Unauthorized("Invalid token.");
+                }
 
-            ApplicationUser? user = await userManager.FindByEmailAsync(userEmail);
-            if (user is null)
-            {
-                return Response<TokenResponse>.Unauthorized("Authentication failed.");
-            }
+                UserRefreshToken? refreshToken = await applicationDbContext.UserRefreshTokens
+                    .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
 
-            UserRefreshToken? refreshToken = await applicationDbContext.UserRefreshTokens
-                .FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
+                string? sessionId = principal.FindFirstValue(AppClaimTypes.SessionId);
+                if (refreshToken is null || !refreshToken.BelongsToSession(sessionId) ||
+                    refreshToken.RefreshToken != refreshProof ||
+                    refreshToken.RefreshTokenExpiryTime <= DateTime.UtcNow)
+                {
+                    return Response<TokenResponse>.Unauthorized("Invalid or expired refresh token.");
+                }
 
-            if (refreshToken is null ||
-                refreshToken.RefreshToken != request.RefreshToken ||
-                refreshToken.RefreshTokenExpiryTime <= DateTime.UtcNow)
-            {
-                return Response<TokenResponse>.Unauthorized("Invalid or expired refresh token.");
-            }
-
-            return Response<TokenResponse>.Success(await tokenService.GenerateTokensAndUpdateUser(user, ipAddress));
-        }
-
-        private ClaimsPrincipal? GetPrincipalFromExpiredToken(string token)
-        {
-            var tokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Key)),
-                ValidateIssuer = false,
-                ValidateAudience = false,
-                ValidateLifetime = false,
-                ClockSkew = TimeSpan.Zero
-            };
-
-            var tokenHandler = new JwtSecurityTokenHandler();
-            ClaimsPrincipal principal =
-                tokenHandler.ValidateToken(token, tokenValidationParameters, out SecurityToken securityToken);
-
-            if (securityToken is not JwtSecurityToken jwtSecurityToken ||
-                !jwtSecurityToken.Header.Alg.Equals(SecurityAlgorithms.HmacSha256,
-                    StringComparison.InvariantCultureIgnoreCase))
-            {
-                return null;
-            }
-
-            return principal;
+                var authentication = new TokenAuthentication(session.AuthenticatedAt,
+                    principal.FindFirstValue(AppClaimTypes.AuthenticationMethod) ?? "pwd")
+                {
+                    MfaVerified = principal.FindFirstValue(AppClaimTypes.Mfa) == "true",
+                    GoogleVerifiedEmail = principal.FindFirstValue(AppClaimTypes.GoogleVerifiedEmail),
+                    SessionId = sessionId
+                };
+                TokenResponse tokens = await tokenService.IssueAsync(session.User, ipAddress, authentication,
+                    cancellationToken);
+                return Response<TokenResponse>.Success(tokens);
+            }, cancellationToken);
         }
     }
 
@@ -107,6 +88,7 @@ public sealed class RefreshToken
                     [FromServices] Handler handler,
                     CancellationToken cancellationToken) =>
                 {
+                    context.Response.Headers.CacheControl = "no-store";
                     string? ipAddress = GetIpAddress(context);
                     Response<TokenResponse> res =
                         await handler.RefreshTokenAsync(request, ipAddress!, cancellationToken);
@@ -118,9 +100,7 @@ public sealed class RefreshToken
 
         private static string? GetIpAddress(HttpContext httpContext)
         {
-            return httpContext.Request.Headers.ContainsKey("X-Forwarded-For")
-                ? httpContext.Request.Headers["X-Forwarded-For"]
-                : httpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "N/A";
+            return httpContext.Connection.RemoteIpAddress?.ToString() ?? "N/A";
         }
     }
 }

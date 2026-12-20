@@ -17,11 +17,14 @@ namespace AditiKraft.Krafter.UI.Web.Infrastructure.Auth;
 /// </summary>
 public class AuthCookieMiddleware(RequestDelegate next)
 {
-    private static readonly HashSet<string> AuthPaths = new(StringComparer.OrdinalIgnoreCase)
+    private enum TokenEndpoint { None, PrimaryLogin, TwoFactorLogin, Refresh }
+
+    private static readonly Dictionary<string, TokenEndpoint> Endpoints = new(StringComparer.OrdinalIgnoreCase)
     {
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login"] = TokenEndpoint.TwoFactorLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}"] = TokenEndpoint.Refresh
     };
 
     private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
@@ -31,11 +34,14 @@ public class AuthCookieMiddleware(RequestDelegate next)
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!IsAuthTokenEndpoint(context.Request))
+        TokenEndpoint endpoint = Classify(context.Request);
+        if (endpoint == TokenEndpoint.None)
         {
             await next(context);
             return;
         }
+
+        context.Response.Headers.CacheControl = "no-store";
 
         // Buffer the response body so we can read the token data before it's sent to the client
         Stream originalBody = context.Response.Body;
@@ -53,14 +59,21 @@ public class AuthCookieMiddleware(RequestDelegate next)
             {
                 try
                 {
-                    Response<TokenResponse>? tokenResponse =
-                        await System.Text.Json.JsonSerializer.DeserializeAsync<Response<TokenResponse>>(buffer, JsonOptions);
-
-                    if (tokenResponse is { Data: not null, IsError: false })
+                    TokenResponse? completed;
+                    if (endpoint == TokenEndpoint.PrimaryLogin)
                     {
-                        IAuthStorageService localStorage =
-                            context.RequestServices.GetRequiredService<IAuthStorageService>();
-                        await localStorage.CacheAuthTokens(tokenResponse.Data);
+                        Response<LoginResponse>? login = await System.Text.Json.JsonSerializer.DeserializeAsync<Response<LoginResponse>>(buffer, JsonOptions);
+                        completed = login is { IsError: false, Data.Challenge: null } ? login.Data?.Tokens : null;
+                    }
+                    else
+                    {
+                        Response<TokenResponse>? response = await System.Text.Json.JsonSerializer.DeserializeAsync<Response<TokenResponse>>(buffer, JsonOptions);
+                        completed = response is { IsError: false } ? response.Data : null;
+                    }
+                    if (completed is not null && !string.IsNullOrWhiteSpace(completed.Token) && !string.IsNullOrWhiteSpace(completed.RefreshToken))
+                    {
+                        IAuthStorageService storage = context.RequestServices.GetRequiredService<IAuthStorageService>();
+                        await storage.CacheAuthTokens(completed);
                     }
                 }
                 catch (Exception ex)
@@ -80,13 +93,11 @@ public class AuthCookieMiddleware(RequestDelegate next)
         }
     }
 
-    private static bool IsAuthTokenEndpoint(HttpRequest request)
-    {
-        if (!HttpMethods.IsPost(request.Method))
-        {
-            return false;
-        }
+    private static TokenEndpoint Classify(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method)
+            ? Endpoints.GetValueOrDefault(request.Path.Value?.TrimEnd('/') ?? string.Empty)
+            : TokenEndpoint.None;
 
-        return AuthPaths.Contains(request.Path.Value ?? string.Empty);
-    }
+    internal static bool IsSignIn(HttpRequest request) =>
+        Classify(request) is TokenEndpoint.PrimaryLogin or TokenEndpoint.TwoFactorLogin;
 }
