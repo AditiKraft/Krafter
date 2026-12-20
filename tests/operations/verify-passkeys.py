@@ -88,6 +88,22 @@ def check_session(page, method, mfa):
     return sid
 
 
+def verify_google_completion(page, origin, email, password):
+    # Keep the real browser nonce, session refresh and redirect. Stand in for Google
+    # with a successful login from the disposable account on this same test host.
+    def complete_login(route):
+        route.continue_(url=origin + "/api/tokens", post_data=json.dumps({"email": email, "password": password}))
+
+    page.route(origin + "/authentication/google/start**", lambda route: route.fulfill(
+        status=302, headers={"Location": "/google-complete#handoff=test&returnUrl=%2Faccount%2Fpasskeys"}))
+    page.route(origin + "/api/external-auth/google", complete_login, times=1)
+    page.goto(origin + "/login?ReturnUrl=/account/passkeys")
+    page.locator("#webassembly-loading-spinner").wait_for(state="hidden")
+    page.get_by_role("button", name="Sign in with Google", exact=True).click()
+    expect(page).to_have_url(origin + "/account/passkeys")
+    expect(page.get_by_role("heading", name="Your passkeys", exact=True)).to_be_visible()
+
+
 def verify(page, origin, email, password, mfa=False):
     name = "Browser test " + uuid4().hex[:8]
     renamed = name + " renamed"
@@ -210,8 +226,14 @@ if __name__ == "__main__":
             "automaticPresenceSimulation": True,
         }})
         try:
-            verify(page, os.environ["KRAFTER_TEST_UI"].rstrip("/"), os.environ["KRAFTER_TEST_EMAIL"],
-                   os.environ["KRAFTER_TEST_PASSWORD"], args.mfa)
+            origin = os.environ["KRAFTER_TEST_UI"].rstrip("/")
+            email = os.environ["KRAFTER_TEST_EMAIL"]
+            password = os.environ["KRAFTER_TEST_PASSWORD"]
+            if not args.mfa:
+                google = browser.new_page()
+                verify_google_completion(google, origin, email, password)
+                google.close()
+            verify(page, origin, email, password, args.mfa)
         except Exception as error:
             line = next((frame.lineno for frame in reversed(traceback.extract_tb(error.__traceback__))
                          if frame.filename == __file__), 0)

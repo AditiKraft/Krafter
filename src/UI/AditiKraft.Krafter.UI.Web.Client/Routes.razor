@@ -16,18 +16,26 @@
     <InitializeSignalr></InitializeSignalr>
     <Router AppAssembly="typeof(MainLayout).Assembly">
         <Found Context="routeData">
-            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
-                <NotAuthorized>
-                    @if (@context.User.Identity?.IsAuthenticated is true)
-                    {
-                        <p>You are not authorized to be here.</p>
-                    }
-                    else
-                    {
-                        <Login></Login>
-                    }
-                </NotAuthorized>
-            </AuthorizeRouteView>
+            @if (routeData.PageType == typeof(GoogleCallback))
+            {
+                @* Keep the public callback mounted during auth refresh. It has already used the one-time nonce. *@
+                <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+            }
+            else
+            {
+                <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+                    <NotAuthorized>
+                        @if (@context.User.Identity?.IsAuthenticated is true)
+                        {
+                            <p>You are not authorized to be here.</p>
+                        }
+                        else
+                        {
+                            <Login></Login>
+                        }
+                    </NotAuthorized>
+                </AuthorizeRouteView>
+            }
             <FocusOnNavigate RouteData="routeData" Selector="@("h1")"/>
         </Found>
         <NotFound>
