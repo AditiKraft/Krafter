@@ -4,7 +4,7 @@
     <PackageType>Template</PackageType>
     <!-- Keep the template packaging tool separate from application package versions. -->
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-    <PackageVersion>0.0.21</PackageVersion>
+    <PackageVersion>0.0.22</PackageVersion>
     <Version>$(PackageVersion)</Version>
     <PackageId>AditiKraft.Krafter.Templates</PackageId>
     <Title>AditiKraft Krafter Full-Stack Templates</Title>
