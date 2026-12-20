@@ -155,8 +155,9 @@ def verify(page, origin, email, password, mfa=False):
         verification.fill(totp(key, int(time.time()) // 30))
         with page.expect_response(origin + "/api/two-factor/login") as completed:
             page.get_by_role("button", name="Verify", exact=True).click()
-        require(completed.value.ok and completed.value.json()["data"].get("token"),
-                "MFA completion failed to issue credentials.")
+        # Navigation can discard the response body. Verify the issued credentials
+        # against the server after reload in check_session below.
+        require(completed.value.ok, f"MFA completion returned HTTP {completed.value.status}.")
     expect(page).to_have_url(settings)
     page.reload()
     expect(page.get_by_text(name, exact=True)).to_be_visible()
