@@ -1,0 +1,111 @@
+# Copy to a private compose.yaml outside your repository. Never commit the filled file.
+# Replace every <placeholder>. In single-quoted values, write $$ for $ and '' for '.
+# Use your own images for generated apps. The comments show the stock Krafter images.
+#
+# Use the proxy's private Docker IP and reserve a separate UI IP on the same subnet.
+# Point your HTTPS proxy at krafter-ui:8080 for the UI and krafter-api:8080 for the API.
+# Preserve Host and overwrite X-Forwarded-For and X-Forwarded-Proto at the proxy.
+
+services:
+  krafter-api:
+    image: '<api-image>'  # ghcr.io/aditikraft/krafter.api:latest
+    restart: unless-stopped
+    depends_on:
+      mfa-init:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Urls__RootUiUrl: 'https://app.<domain>'
+      Urls__TenantBaseDomain: '<domain>'
+      Urls__ApiBaseUrl: 'https://api.<domain>'
+      Urls__ServerApiBaseUrl: http://krafter-api:8080
+      ReverseProxy__KnownProxies__0: '<proxy-ip>'
+      ReverseProxy__KnownProxies__1: '<ui-ip>'
+      ConnectionStrings__appDb: 'Host=<db-host>;Database=<db-name>;Username=<db-user>;Password=<db-password>'
+      SecuritySettings__JwtSettings__Key: '<random-signing-key>'  # At least 32 random bytes
+
+      # Remove the root password after the first successful startup.
+      Bootstrap__RootPassword: '<initial-root-password>'
+      TickerQBasicAuth__Username: '<dashboard-user>'
+      TickerQBasicAuth__Password: '<dashboard-password>'
+
+      SMTPEmailSettings__Host: '<smtp-host>'
+      SMTPEmailSettings__Port: "587"
+      SMTPEmailSettings__UserName: '<smtp-user>'
+      SMTPEmailSettings__Password: '<smtp-password>'
+      SMTPEmailSettings__SenderEmail: '<sender-email>'
+      SMTPEmailSettings__SenderName: '<sender-name>'
+
+      # For Google sign-in, register https://app.<domain>/google-callback and uncomment both lines.
+      # Authentication__Google__ClientId: '<google-client-id>'
+      # Authentication__Google__ClientSecret: '<google-client-secret>'
+
+      TwoFactor__KeyRingPath: /keys
+      TwoFactor__KeyEncryptionCertificatePath: /cert/mfa.pfx
+      TwoFactor__KeyEncryptionCertificatePassword: '<certificate-password>'
+    volumes:
+      - mfa-cert:/cert:ro
+      - mfa-keys:/keys
+
+  krafter-ui:
+    image: '<ui-image>'  # ghcr.io/aditikraft/krafter.ui.web:latest
+    restart: unless-stopped
+    depends_on:
+      - krafter-api
+    networks:
+      default:
+        ipv4_address: '<ui-ip>'
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Urls__RootUiUrl: 'https://app.<domain>'
+      Urls__TenantBaseDomain: '<domain>'
+      Urls__ApiBaseUrl: 'https://api.<domain>'
+      Urls__ServerApiBaseUrl: http://krafter-api:8080
+      ReverseProxy__KnownProxies__0: '<proxy-ip>'
+      ConnectionStrings__appDb: 'Host=<db-host>;Database=<db-name>;Username=<db-user>;Password=<db-password>'
+      SecuritySettings__JwtSettings__Key: '<random-signing-key>'
+
+  # Create the MFA certificate once and reuse it on each start.
+  # Keep both volumes and the original password together across deployments.
+  mfa-init:
+    image: alpine/openssl@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
+    network_mode: none
+    user: "0:0"
+    restart: "no"
+    environment:
+      API_UID: "1654"  # Change if your API runs under a different Linux user ID.
+      PFX_PASSWORD: '<certificate-password>'
+    volumes:
+      - mfa-cert:/cert
+      - mfa-keys:/keys
+    tmpfs:
+      - /work
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        if [ ! -s /cert/mfa.pfx ]; then
+          if [ -n "$$(ls -A /keys)" ] || [ -e /cert/mfa.pfx ]; then
+            echo "Restore the original MFA certificate from backup." >&2
+            exit 1
+          fi
+          openssl req -x509 -newkey rsa:3072 -noenc -sha256 -days 1825 \
+            -subj "/CN=Krafter Data Protection" \
+            -keyout /work/key.pem -out /work/cert.pem
+          openssl pkcs12 -export -in /work/cert.pem -inkey /work/key.pem \
+            -passout env:PFX_PASSWORD -out /cert/mfa.pfx.new
+          mv /cert/mfa.pfx.new /cert/mfa.pfx
+        fi
+        openssl pkcs12 -in /cert/mfa.pfx -passin env:PFX_PASSWORD -noout
+        chown "$$API_UID" /cert /cert/mfa.pfx /keys
+        chmod 700 /cert /keys
+        chmod 400 /cert/mfa.pfx
+
+networks:
+  default:
+    external: true
+    name: '<proxy-network>'
+
+volumes:
+  mfa-cert:
+  mfa-keys:
