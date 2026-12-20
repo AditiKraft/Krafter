@@ -7,6 +7,8 @@ internal partial class Build : FalloutBuild
 {
     public static int Main() => Execute<Build>(x => x.Validate);
 
+    private const string DefaultTemplateVersion = "0.0.21";
+
     [Parameter("Configuration to build - Default is 'Debug' (local) or 'Release' (server)")]
     private readonly Configuration Configuration = IsLocalBuild ? Configuration.Debug : Configuration.Release;
 

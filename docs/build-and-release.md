@@ -16,7 +16,7 @@ The shared server HTTP policy retries safe reads on transient failures. POST, PU
 
 ## Template-repository releases
 
-These targets live in `build/UpstreamRelease.cs`, which is excluded from generated applications along with its branch-selector helper/tests, `.github/workflows/main.yml` and the packaging project. Supply a new, normalized NuGet version explicitly; there is no default release version.
+These targets live in `build/UpstreamRelease.cs`, which is excluded from generated applications along with its branch-selector helper/tests, `.github/workflows/main.yml` and the packaging project. `PackTemplate` and `ValidateTemplates` use `DefaultTemplateVersion` in `build/Build.cs` unless you pass `--template-version`. Keep `PackageVersion` in `AditiKraft.Krafter.Templates.csproj` in sync for standalone `dotnet pack` and `pack-and-install.cmd`. On a push to `main`, CI saves the tested package as the `validated-template` artifact. Publishing still requires an explicit version.
 
 | Target | Work performed |
 | --- | --- |

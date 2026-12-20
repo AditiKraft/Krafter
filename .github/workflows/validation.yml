@@ -37,7 +37,14 @@ jobs:
       - name: Restore, build and test
         run: |
           if [ -f build/UpstreamRelease.cs ]; then
-            dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --template-version "1.0.0-ci.$GITHUB_RUN_ID" --configuration Release
+            dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --configuration Release
           else
             dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
           fi
+      - name: Save the validated template package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles('build/UpstreamRelease.cs') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-template
+          path: nupkg/AditiKraft.Krafter.Templates.*.nupkg
+          if-no-files-found: error
