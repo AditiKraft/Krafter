@@ -143,7 +143,7 @@
         },
         "TemplateVersion": {
           "type": "string",
-          "description": "Required template release version, for example 1.2.3 or 1.2.3-preview.1"
+          "description": "Template version override, required for publishing"
         }
       }
     },
