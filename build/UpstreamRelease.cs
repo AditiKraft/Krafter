@@ -84,7 +84,8 @@ internal partial class Build
                     if (Directory.EnumerateFiles(output, "*.Templates.csproj").Any() ||
                         File.Exists(Path.Combine(output, "build", "UpstreamRelease.cs")) ||
                         File.Exists(Path.Combine(output, "build", "UpstreamReleaseBranch.cs")) ||
-                        File.Exists(Path.Combine(output, ".github", "workflows", "main.yml")))
+                        File.Exists(Path.Combine(output, ".github", "workflows", "main.yml")) ||
+                        File.Exists(Path.Combine(output, ".github", "workflows", "publish-images.yml")))
                         throw new InvalidOperationException("Generated applications must not contain the upstream publisher.");
 
                     // Exercise the generated default entry point without any release credentials.

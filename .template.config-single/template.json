@@ -56,6 +56,7 @@
             "tests/AditiKraft.Krafter.Tests/Configuration/UpstreamReleaseBranchTests.cs",
             "tests/operations/verify-generated-passkeys.py",
             ".github/workflows/main.yml",
+            ".github/workflows/publish-images.yml",
             "AditiKraft.Krafter.Dev.slnx",
             "pack-and-install.cmd",
             "AGENTS.md",
