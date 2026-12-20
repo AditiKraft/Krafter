@@ -196,8 +196,14 @@ public sealed class PasskeyManagementTests
         var begin = ActivatorUtilities.CreateInstance<BeginPasskeyRegistration.Handler>(scope.Services);
         var delete = ActivatorUtilities.CreateInstance<DeletePasskey.Handler>(scope.Services);
 
+        var blank = await begin.BeginAsync(session, new() { Code = " ", UseRecoveryCode = true },
+            AuthTransactionStore.NewSecret(), default);
+        Assert.Equal(403, blank.StatusCode);
+        Assert.Equal(0, await scope.Db.Users.Where(x => x.Id == user.Id).Select(x => x.AccessFailedCount).SingleAsync());
+
         var registration = await begin.BeginAsync(session, proof, AuthTransactionStore.NewSecret(), default);
         Assert.Equal(403, registration.StatusCode);
+        Assert.NotEqual(blank.Message, registration.Message);
         Assert.Null(registration.Data);
         var removal = await delete.DeleteAsync(session, new() { CredentialId = key, Proof = proof }, default);
         Assert.Equal(403, removal.StatusCode);

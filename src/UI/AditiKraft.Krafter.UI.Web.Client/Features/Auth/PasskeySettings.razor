@@ -1,5 +1,6 @@
 @page "/account/passkeys"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using AditiKraft.Krafter.Contracts.Common.Auth
 @using AditiKraft.Krafter.Contracts.Contracts.Auth
 
 <PageTitle>Passkeys</PageTitle>
@@ -47,7 +48,7 @@
                         @if (editingId == key.CredentialId)
                         {
                             <RadzenLabel Text="New passkey name" Component="RenameKey" />
-                            <RadzenTextBox Name="RenameKey" @bind-Value="editedName" MaxLength="100" Disabled="@busy" />
+                            <RadzenTextBox Name="RenameKey" @bind-Value="editedName" MaxLength="@PasskeyLimits.MaximumNameLength" Disabled="@busy" />
                             <RadzenButton Text="Save name" Click="@SaveNameAsync" Disabled="@(busy || string.IsNullOrWhiteSpace(editedName))" />
                             <RadzenButton Text="Cancel" Click="@(() => editingId = null)" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
                         }
@@ -99,7 +100,7 @@
         <h2 class="rz-mt-4">Add a passkey</h2>
         <p>Give the passkey a name you will recognize, such as “My phone”.</p>
         <RadzenLabel Text="Passkey name" Component="NewKeyName" />
-        <RadzenTextBox Name="NewKeyName" @bind-Value="newName" Immediate="true" MaxLength="100" Disabled="@busy" />
+        <RadzenTextBox Name="NewKeyName" @bind-Value="newName" Immediate="true" MaxLength="@PasskeyLimits.MaximumNameLength" Disabled="@busy" />
         <RadzenButton Text="Add passkey" Click="@AddAsync" Disabled="@(busy || !HasProof || string.IsNullOrWhiteSpace(newName))" />
     }
 </RadzenCard>

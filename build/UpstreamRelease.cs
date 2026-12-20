@@ -89,6 +89,9 @@ internal partial class Build
 
                     // Exercise the generated default entry point without any release credentials.
                     RunDotNet(output, "run", "--project", "build/_build.csproj", "--", "--configuration", "Release");
+
+                    if (Environment.GetEnvironmentVariable("KRAFTER_TEST_PASSKEYS") == "1")
+                        RunProcess(RootDirectory, "python3", "tests/operations/verify-generated-passkeys.py", output, template);
                 }
             }
             finally
@@ -145,9 +148,12 @@ internal partial class Build
             response.EnsureSuccessStatusCode();
         });
 
-    private static void RunDotNet(string workingDirectory, params string[] arguments)
+    private static void RunDotNet(string workingDirectory, params string[] arguments) =>
+        RunProcess(workingDirectory, Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet", arguments);
+
+    private static void RunProcess(string workingDirectory, string executable, params string[] arguments)
     {
-        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = workingDirectory,
             UseShellExecute = false
@@ -157,7 +163,7 @@ internal partial class Build
         start.Environment.Remove("NuGetPAT");
         start.Environment.Remove("PAT");
         start.Environment.Remove("DeploymentWebhookUrl");
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException("Could not start dotnet.");
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {executable}.");
         process.WaitForExit();
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"Generated template validation failed (exit code {process.ExitCode}).");

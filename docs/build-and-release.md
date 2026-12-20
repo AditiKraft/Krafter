@@ -32,6 +32,8 @@ For example, validate a candidate template release locally:
 dotnet run --project build/_build.csproj -- --target ValidateTemplates --configuration Release --template-version 1.2.3-preview.1
 ```
 
+For pull requests, CI sets `KRAFTER_TEST_PASSKEYS=1` so `ValidateTemplates` also exercises each generated Release build in Chromium with and without MFA. To reproduce this on Linux, use the Python environment and disposable PostgreSQL service described in [validation.yml](../.github/workflows/validation.yml). Set `PGPASSWORD` for that service and `PGPORT` if its port differs from 5432. Each browser run creates a fresh database.
+
 This packs and validates locally. Template publication is a separate explicit command:
 
 ```bash

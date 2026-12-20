@@ -1,3 +1,4 @@
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common.Validation;
 using FluentValidation;
 
@@ -13,7 +14,7 @@ public sealed class RenamePasskeyRequestValidator : AbstractValidator<RenamePass
 {
     public RenamePasskeyRequestValidator()
     {
-        RuleFor(x => x.CredentialId).NotEmpty().MaximumLength(1364);
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(100).Must(TextValue.IsValid);
+        RuleFor(x => x.CredentialId).NotEmpty().MaximumLength(PasskeyLimits.MaximumEncodedCredentialIdLength);
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(PasskeyLimits.MaximumNameLength).Must(TextValue.IsValid);
     }
 }

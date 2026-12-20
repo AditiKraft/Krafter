@@ -25,6 +25,8 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
     private bool changingCredentials;
     private bool leavingForLogin;
     private IDisposable? guardRegistration;
+
+    private bool CanStartAction => !busy && !disposed && signInMessage is null;
     private bool HasProof => status switch
     {
         null => false,
@@ -88,7 +90,11 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
 
     private Task WithProofAsync(Func<TwoFactorManagementRequest, Task> action) => WhileIdleAsync(async () =>
     {
-        if (!HasProof) return;
+        if (!HasProof)
+        {
+            return;
+        }
+
         // Detach the submitted proof before displaying a dialog or waiting for the device.
         var submitted = proof;
         proof = new() { EnrollmentEmailId = submitted.EnrollmentEmailId, UseRecoveryCode = submitted.UseRecoveryCode };
@@ -97,40 +103,71 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
             StateHasChanged();
             await action(submitted);
         }
-        finally { submitted.Code = submitted.Password = string.Empty; }
+        finally
+        {
+            ClearProof(submitted);
+        }
     });
+
+    private static void ClearProof(TwoFactorManagementRequest submitted)
+    {
+        submitted.Code = string.Empty;
+        submitted.Password = string.Empty;
+    }
 
     private Task AddAsync() => WithProofAsync(async submitted =>
     {
         string name = newName.Trim();
-        if (name.Length == 0) { error = "Enter a name for the passkey."; return; }
+        if (name.Length == 0)
+        {
+            error = "Enter a name for the passkey.";
+            return;
+        }
 
         prompt ??= new BrowserPasskeyPrompt(js);
-        var credential = await prompt.RunAsync(register: true, async ct =>
+        var credential = await prompt.RunAsync(register: true, ct => GetRegistrationOptionsAsync(submitted, ct));
+        if (disposed)
         {
-            var registration = await api.RegistrationOptionsAsync(submitted, cancellationToken: ct);
-            submitted.Code = submitted.Password = string.Empty;
-            if (registration is null)
-                return Response<PasskeyOptionsResponse>.CustomError("Invalid passkey options. Please try again.", 502);
-            if (!registration.IsError) proof.EnrollmentEmailId = null;
-            return registration;
-        });
-        if (disposed) return;
-        if (credential.Error is not null) { error = credential.Error; return; }
+            return;
+        }
+        if (credential.Error is not null)
+        {
+            error = credential.Error;
+            return;
+        }
 
-        changingCredentials = true;
-        StateHasChanged();
-        var result = await AuthApiErrors.CallAsync(() => api.RegisterAsync(new PasskeyRegistrationRequest
+        var request = new PasskeyRegistrationRequest
         {
-            CeremonyId = credential.CeremonyId!, CredentialJson = credential.CredentialJson!, Name = name
-        }));
-        if (result.IsError) error = result.Message;
-        else signInMessage = $"Passkey “{name}” was added.";
+            CeremonyId = credential.CeremonyId!,
+            CredentialJson = credential.CredentialJson!,
+            Name = name
+        };
+        await SaveCredentialChangeAsync(() => api.RegisterAsync(request), $"Passkey “{name}” was added.");
     });
+
+    private async Task<Response<PasskeyOptionsResponse>> GetRegistrationOptionsAsync(
+        TwoFactorManagementRequest submitted, CancellationToken cancellationToken)
+    {
+        var options = await api.RegistrationOptionsAsync(submitted, cancellationToken: cancellationToken);
+        // The device prompt can stay open long after the server has verified the proof.
+        ClearProof(submitted);
+        if (options is null)
+        {
+            return Response<PasskeyOptionsResponse>.CustomError("Invalid passkey options. Please try again.", 502);
+        }
+        if (!options.IsError)
+        {
+            proof.EnrollmentEmailId = null;
+        }
+        return options;
+    }
 
     private void StartRename(UserPasskeyDto key)
     {
-        if (busy || disposed || signInMessage is not null) return;
+        if (!CanStartAction)
+        {
+            return;
+        }
         editingId = key.CredentialId;
         editedName = key.Name;
         error = null;
@@ -153,16 +190,28 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
         var options = new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" };
         RenderFragment message = builder => builder.AddContent(0,
             $"Delete “{key.Name}” ({KeyDetails(key)}) and sign out on all devices? You will need another sign-in method.");
-        if (await dialogs.Confirm(message, "Delete passkey", options) != true || disposed) return;
+        if (await dialogs.Confirm(message, "Delete passkey", options) != true || disposed)
+        {
+            return;
+        }
+
+        var request = new DeletePasskeyRequest { CredentialId = key.CredentialId, Proof = submitted };
+        await SaveCredentialChangeAsync(() => api.DeleteAsync(request), $"Passkey “{key.Name}” was deleted.");
+    });
+
+    private async Task SaveCredentialChangeAsync(Func<Task<Response>> save, string successMessage)
+    {
+        // The prompt and confirmation are cancelable. Block navigation once a change can revoke sessions.
         changingCredentials = true;
         StateHasChanged();
-        var result = await AuthApiErrors.CallAsync(() => api.DeleteAsync(new DeletePasskeyRequest
+        Response result = await AuthApiErrors.CallAsync(save);
+        if (result.IsError)
         {
-            CredentialId = key.CredentialId, Proof = submitted
-        }));
-        if (result.IsError) error = result.Message;
-        else signInMessage = $"Passkey “{key.Name}” was deleted.";
-    });
+            error = result.Message;
+            return;
+        }
+        signInMessage = successMessage;
+    }
 
     private void ProtectAccountChange(LocationChangingContext context)
     {
@@ -184,10 +233,17 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
 
     private async Task WhileIdleAsync(Func<Task> action)
     {
-        if (busy || disposed || signInMessage is not null) return;
+        if (!CanStartAction)
+        {
+            return;
+        }
+
         busy = true;
         error = null;
-        try { await action(); }
+        try
+        {
+            await action();
+        }
         catch (Exception)
         {
             error = "Unable to complete the passkey request. Please try again.";

@@ -1,3 +1,4 @@
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using FluentValidation;
 
 namespace AditiKraft.Krafter.Contracts.Contracts.Auth;
@@ -12,7 +13,7 @@ public sealed class DeletePasskeyRequestValidator : AbstractValidator<DeletePass
 {
     public DeletePasskeyRequestValidator()
     {
-        RuleFor(x => x.CredentialId).NotEmpty().MaximumLength(1364);
+        RuleFor(x => x.CredentialId).NotEmpty().MaximumLength(PasskeyLimits.MaximumEncodedCredentialIdLength);
         RuleFor(x => x.Proof).NotNull().SetValidator(new TwoFactorManagementRequestValidator());
     }
 }

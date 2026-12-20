@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
 
@@ -23,13 +24,14 @@ internal sealed class BrowserPasskeyPrompt(IJSRuntime js) : IAsyncDisposable
             token.ThrowIfCancellationRequested();
             if (options.IsError) return new(Error: options.Message);
             if (options.Data is not { } data || string.IsNullOrWhiteSpace(data.CeremonyId) ||
-                data.CeremonyId.Length > 128 || !IsJsonObject(data.OptionsJson))
+                data.CeremonyId.Length > PasskeyLimits.MaximumCeremonyIdLength || !IsJsonObject(data.OptionsJson))
                 return new(Error: "Invalid passkey options. Please try again.");
 
             var result = await js.InvokeAsync<Result?>("krafterPasskeys.prompt", token, owner, register, data.OptionsJson);
             token.ThrowIfCancellationRequested();
             if (result?.Error is { } error && !string.IsNullOrWhiteSpace(error)) return new(Error: error);
-            if (result?.CredentialJson is not { Length: > 0 and <= 131072 } json || !IsJsonObject(json))
+            if (result?.CredentialJson is not { Length: > 0 and <= PasskeyLimits.MaximumCredentialJsonLength } json ||
+                !IsJsonObject(json))
                 return new(Error: "The device did not return a valid passkey. Please try again.");
             return new(data.CeremonyId, json);
         }

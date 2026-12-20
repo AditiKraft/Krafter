@@ -53,7 +53,7 @@
 - `src/AditiKraft.Krafter.Backend/Features/Auth/Common/UserRefreshToken.cs`
 
 ## Passkeys
-- `BeginPasskeyRegistration.cs` and `DeletePasskey.cs` call `accounts.VerifyChangeAsync` under the account lock. Both operations revoke sessions on success, so leave the final recovery code usable for the next sign-in.
+- `BeginPasskeyRegistration.cs` verifies proof under the account lock before returning browser options. This can spend a recovery code. `RegisterPasskey.cs` checks again after the prompt that a code remains if one was used. Successful registration and deletion revoke sessions, so both changes must leave the final recovery code usable for the next sign-in.
 - `DeletePasskey.cs` uses `MapPost("/delete", ...)` for a verified credential change. This exception to the usual CRUD route keeps the current password or one-time proof in the JSON body without relying on [DELETE request body support](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.5) through the split-host proxy.
 
 ## Two-factor authentication
@@ -80,7 +80,7 @@
 
 ---
 Last Updated: 2026-12-14
-Passkey references: src/AditiKraft.Krafter.Backend/Features/Auth/Common/PasskeyAccounts.cs, src/AditiKraft.Krafter.Backend/Features/Auth/BeginPasskeyRegistration.cs, src/AditiKraft.Krafter.Backend/Features/Auth/DeletePasskey.cs
+Passkey references: src/AditiKraft.Krafter.Backend/Features/Auth/Common/PasskeyAccounts.cs, src/AditiKraft.Krafter.Backend/Features/Auth/BeginPasskeyRegistration.cs, src/AditiKraft.Krafter.Backend/Features/Auth/RegisterPasskey.cs, src/AditiKraft.Krafter.Backend/Features/Auth/DeletePasskey.cs
 Verified Against: src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, tests/AditiKraft.Krafter.Tests/Configuration/GoogleCallbackTests.cs, src/AditiKraft.Krafter.Backend/Features/Auth/Login.cs, src/AditiKraft.Krafter.Backend/Features/Auth/RefreshToken.cs, src/AditiKraft.Krafter.Backend/Features/Auth/ExternalLogin.cs, src/AditiKraft.Krafter.Backend/Features/Auth/Common/TokenService.cs, src/AditiKraft.Krafter.Backend/Features/Auth/Common/UserRefreshToken.cs, src/AditiKraft.Krafter.Contracts/Common/ApiRoutes.cs, src/AditiKraft.Krafter.Contracts/Contracts/Roles/RoleConstants.cs
 ---
 

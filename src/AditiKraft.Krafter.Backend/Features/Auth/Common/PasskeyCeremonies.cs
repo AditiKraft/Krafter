@@ -3,6 +3,8 @@ using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Contracts.Common;
+using AditiKraft.Krafter.Contracts.Common.Auth;
+using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +37,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         };
     }
 
-    public async Task<(string CeremonyId, string OptionsJson)> BeginRegistrationAsync(ApplicationUser user,
+    public async Task<PasskeyOptionsResponse> BeginRegistrationAsync(ApplicationUser user,
         string sessionBinding, string browserProof, CancellationToken cancellationToken, bool usedRecoveryCode = false)
     {
         HttpContext context = GetPublicContext();
@@ -51,7 +53,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         var state = new RegistrationState(options.AttestationState!, usedRecoveryCode, clock.GetUtcNow().Add(Lifetime));
         string id = await transactions.CreateAsync(Registration, TenantId, AuthTransactionStore.Hash(proof), state,
             state.ExpiresAt, cancellationToken, db.Database.CurrentTransaction?.GetDbTransaction());
-        return (id, options.CreationOptionsJson);
+        return new PasskeyOptionsResponse(id, options.CreationOptionsJson);
     }
 
     public async Task<(UserPasskeyInfo Passkey, bool UsedRecoveryCode, DateTimeOffset ExpiresAt)?> FinishRegistrationAsync(ApplicationUser user, string sessionBinding,
@@ -70,7 +72,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         return result.Succeeded && result.UserEntity.Id == user.Id ? (result.Passkey, state.UsedRecoveryCode, state.ExpiresAt) : null;
     }
 
-    public async Task<(string CeremonyId, string OptionsJson)> BeginLoginAsync(string browserProof,
+    public async Task<PasskeyOptionsResponse> BeginLoginAsync(string browserProof,
         CancellationToken cancellationToken)
     {
         HttpContext context = GetPublicContext();
@@ -80,7 +82,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         var state = new LoginState(options.AssertionState!, clock.GetUtcNow().Add(Lifetime));
         string id = await transactions.CreateAsync(Login, TenantId, AuthTransactionStore.Hash(Bind(context, browserProof)),
             state, state.ExpiresAt, cancellationToken);
-        return (id, options.RequestOptionsJson);
+        return new PasskeyOptionsResponse(id, options.RequestOptionsJson);
     }
 
     // Resolve the account lock from stored credential ownership before verifying the signature
@@ -93,10 +95,13 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
             using JsonDocument document = JsonDocument.Parse(credentialJson);
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
                 !document.RootElement.TryGetProperty("id", out JsonElement property) ||
-                property.ValueKind != JsonValueKind.String || property.GetString() is not { Length: > 0 and <= 1364 } encoded)
+                property.ValueKind != JsonValueKind.String ||
+                property.GetString() is not { Length: > 0 and <= PasskeyLimits.MaximumEncodedCredentialIdLength } encoded)
+            {
                 return null;
+            }
             id = WebEncoders.Base64UrlDecode(encoded);
-            if (id.Length is 0 or > 1023) return null;
+            if (id.Length is 0 or > PasskeyLimits.MaximumCredentialIdBytes) return null;
         }
         catch (Exception ex) when (ex is JsonException or FormatException)
         {

@@ -1,3 +1,4 @@
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common.Validation;
 using FluentValidation;
 
@@ -14,8 +15,8 @@ public sealed class PasskeyRegistrationRequestValidator : AbstractValidator<Pass
 {
     public PasskeyRegistrationRequestValidator()
     {
-        RuleFor(x => x.CeremonyId).NotEmpty().MaximumLength(128);
-        RuleFor(x => x.CredentialJson).NotEmpty().MaximumLength(131072);
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(100).Must(TextValue.IsValid);
+        RuleFor(x => x.CeremonyId).NotEmpty().MaximumLength(PasskeyLimits.MaximumCeremonyIdLength);
+        RuleFor(x => x.CredentialJson).NotEmpty().MaximumLength(PasskeyLimits.MaximumCredentialJsonLength);
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(PasskeyLimits.MaximumNameLength).Must(TextValue.IsValid);
     }
 }

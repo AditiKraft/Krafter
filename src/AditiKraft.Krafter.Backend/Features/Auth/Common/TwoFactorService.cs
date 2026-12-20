@@ -556,18 +556,25 @@ public sealed class TwoFactorService(
             await UpdateFailureCountAsync(user, cancellationToken);
             return false;
         }
-        if (await users.HasPasswordAsync(user))
+        cancellationToken.ThrowIfCancellationRequested();
+        bool hasPassword = await users.HasPasswordAsync(user);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!hasPassword)
         {
-            if (string.IsNullOrWhiteSpace(request.Password)) return false;
-            if (await users.CheckPasswordAsync(user, request.Password))
-            {
-                return true;
-            }
-
-            await UpdateFailureCountAsync(user, cancellationToken);
+            return await ConsumeEnrollmentEmailAsync(user, request, principal, cancellationToken);
+        }
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
             return false;
         }
-        return await ConsumeEnrollmentEmailAsync(user, request, principal, cancellationToken);
+
+        bool verified = await users.CheckPasswordAsync(user, request.Password);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!verified)
+        {
+            await UpdateFailureCountAsync(user, cancellationToken);
+        }
+        return verified;
     }
 
     private async Task<bool> ConsumeFactorAsync(ApplicationUser user, string code, bool recovery, CancellationToken cancellationToken)

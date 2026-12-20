@@ -34,18 +34,10 @@ jobs:
         run: docker exec "${{ job.services.postgres.id }}" createdb --username krafter_test krafter_oauth_tests
       - name: Check operator recovery with psql
         run: python3 tests/operations/verify-operator-recovery.py docker exec -i "${{ job.services.postgres.id }}" psql -U krafter_test -d krafter_mfa_tests
-      - name: Restore, build and test
-        run: |
-          if [ -f build/UpstreamRelease.cs ]; then
-            dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --template-version "1.0.0-ci.$GITHUB_RUN_ID" --configuration Release
-          else
-            dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
-          fi
-      - name: Test passkeys with and without MFA in both generated apps
+      - name: Prepare Chromium for passkey tests
         if: github.event_name == 'pull_request' && hashFiles('tests/operations/verify-generated-passkeys.py') != ''
         timeout-minutes: 15
         env:
-          PGPASSWORD: krafter_ci_only
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
           sudo apt-get update -qq
@@ -54,4 +46,15 @@ jobs:
           source "$RUNNER_TEMP/browser-tests/bin/activate"
           python -m pip install 'playwright==1.62.0'
           python -m playwright install --with-deps --only-shell chromium
-          python tests/operations/verify-generated-passkeys.py "$PWD/nupkg/AditiKraft.Krafter.Templates.1.0.0-ci.$GITHUB_RUN_ID.nupkg"
+          echo "$RUNNER_TEMP/browser-tests/bin" >> "$GITHUB_PATH"
+          echo "KRAFTER_TEST_PASSKEYS=1" >> "$GITHUB_ENV"
+      - name: Restore, build and test
+        env:
+          PGPASSWORD: krafter_ci_only
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+        run: |
+          if [ -f build/UpstreamRelease.cs ]; then
+            dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --template-version "1.0.0-ci.$GITHUB_RUN_ID" --configuration Release
+          else
+            dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
+          fi

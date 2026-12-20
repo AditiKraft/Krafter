@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -34,13 +35,9 @@ internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<Appli
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        bool needsPassword = !user.TwoFactorEnabled && await users.HasPasswordAsync(user);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (needsPassword ? string.IsNullOrWhiteSpace(proof.Password) : string.IsNullOrWhiteSpace(proof.Code))
-            return VerifyAccount;
 
         // Both changes revoke all sessions. The next sign-in still needs a second factor.
-        if (user.TwoFactorEnabled && proof.UseRecoveryCode &&
+        if (user.TwoFactorEnabled && proof.UseRecoveryCode && !string.IsNullOrWhiteSpace(proof.Code) &&
             await db.TwoFactorRecoveryCodes.CountAsync(x => x.UserId == user.Id, cancellationToken) <= 1)
         {
             return "Use your authenticator or generate new recovery codes before changing passkeys.";
@@ -52,7 +49,10 @@ internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<Appli
     public async Task<IdentityUserPasskey<string>?> FindCredentialAsync(ApplicationUser user, string credentialId,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(credentialId) || credentialId.Length > 1364) return null;
+        if (string.IsNullOrWhiteSpace(credentialId) || credentialId.Length > PasskeyLimits.MaximumEncodedCredentialIdLength)
+        {
+            return null;
+        }
         byte[] key;
         try { key = WebEncoders.Base64UrlDecode(credentialId); }
         catch (FormatException) { return null; }

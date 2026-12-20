@@ -12,7 +12,7 @@ public sealed class BeginPasskeyLogin
         public async Task<Response<PasskeyOptionsResponse>> BeginAsync(string browserProof, CancellationToken cancellationToken)
         {
             var options = await ceremonies.BeginLoginAsync(browserProof, cancellationToken);
-            return Response<PasskeyOptionsResponse>.Success(new(options.CeremonyId, options.OptionsJson));
+            return Response<PasskeyOptionsResponse>.Success(options);
         }
     }
 

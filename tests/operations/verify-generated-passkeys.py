@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Run the Chromium passkey checks against a validated template package on Linux.
+"""Run Chromium passkey checks on an application already built by ValidateTemplates.
 
-Pass the .nupkg path and set PGPASSWORD for the disposable CI PostgreSQL service.
+Pass the generated directory and template name. Set PGPASSWORD for disposable CI PostgreSQL.
 PGPORT overrides the default port 5432 on 127.0.0.1.
 Requires .NET 10, OpenSSL 3, certutil, psql, Python Playwright and Chromium.
-The four fresh databases are discarded with the service.
+Each browser run uses a fresh database discarded with the service.
 """
 
 import argparse
@@ -126,28 +126,19 @@ def verify(home, src, name, split, mfa, pg_password):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("template", choices=("krafter", "krafter-single"))
     args = parser.parse_args()
     pg_password = os.environ.pop("PGPASSWORD", None)
     if not pg_password:
         parser.error("PGPASSWORD is required for the disposable PostgreSQL service.")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     with tempfile.TemporaryDirectory(prefix="krafter-passkeys-") as directory:
-        root = Path(directory)
-        hive = ["--debug:custom-hive", root / "hive"]
-        subprocess.run(["dotnet", "new", "install", args.package.resolve(strict=True), *hive],
-                       cwd=root, check=True)
-        home = root / "home"
-        home.mkdir()
+        home = Path(directory)
         configure_https(home)
-        for template, name in (("krafter", "PasskeySplit"), ("krafter-single", "PasskeySingle")):
-            output = root / name
-            subprocess.run(["dotnet", "new", template, "--name", name, "--output", output,
-                            "--no-update-check", *hive], cwd=root, check=True)
-            subprocess.run(["dotnet", "build", f"{name}.slnx", "-c", "Release", "-v", "quiet"],
-                           cwd=output, check=True)
-            for mfa in (False, True):
-                verify(home, output / "src", name, template == "krafter", mfa, pg_password)
+        app = args.app.resolve(strict=True)
+        for mfa in (False, True):
+            verify(home, app / "src", app.name, args.template == "krafter", mfa, pg_password)
 
 
 if __name__ == "__main__":

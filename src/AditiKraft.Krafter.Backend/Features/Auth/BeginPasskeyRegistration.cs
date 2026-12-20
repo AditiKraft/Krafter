@@ -27,7 +27,7 @@ public sealed class BeginPasskeyRegistration
 
                 var options = await ceremonies.BeginRegistrationAsync(user, session, browserProof, cancellationToken,
                     usedRecoveryCode: user.TwoFactorEnabled && proof.UseRecoveryCode);
-                return Response<PasskeyOptionsResponse>.Success(new(options.CeremonyId, options.OptionsJson));
+                return Response<PasskeyOptionsResponse>.Success(options);
             }, cancellationToken, Response<PasskeyOptionsResponse>.CustomError);
     }
 
