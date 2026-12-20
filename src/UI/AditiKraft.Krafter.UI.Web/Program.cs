@@ -24,6 +24,7 @@ builder.Services.AddUiHostServices(builder.Configuration);
 WebApplication app = builder.Build();
 
 app.UseForwardedHeaders();
+app.UseMiddleware<PasskeyBrowserMiddleware>();
 app.MapDefaultEndpoints();
 app.MapUiUrlConfiguration();
 if (app.Environment.IsDevelopment())
@@ -55,6 +56,7 @@ app.MapRazorComponents<App>()
 
 app.MapAuthTokenBffEndpoints();
 app.MapTwoFactorBffEndpoints();
+app.MapPasskeyBffEndpoints();
 app.MapGoogleOAuthEndpoints();
 
 app.Run();

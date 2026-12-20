@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,35 +8,49 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
-public interface IGoogleLoginTransactionStore
+public interface IAuthTransactionStore
 {
     Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload,
-        DateTimeOffset expiresAt, CancellationToken cancellationToken);
+        DateTimeOffset expiresAt, CancellationToken cancellationToken, DbTransaction? transaction = null);
     Task<T?> TakeAsync<T>(string id, string purpose, string proof, string? tenantId,
         CancellationToken cancellationToken) where T : class;
 }
 
-public sealed class GoogleLoginTransactionStore(TenantDbContext db, [FromKeyedServices(TwoFactorProtectionOptions.ProviderKey)] IDataProtectionProvider protection,
-    TimeProvider clock) : IGoogleLoginTransactionStore
+public sealed class AuthTransactionStore(TenantDbContext db, [FromKeyedServices(TwoFactorProtectionOptions.ProviderKey)] IDataProtectionProvider protection,
+    TimeProvider clock) : IAuthTransactionStore
 {
     public static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public static bool IsSecret(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
 
     public async Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload,
-        DateTimeOffset expiresAt, CancellationToken cancellationToken)
+        DateTimeOffset expiresAt, CancellationToken cancellationToken, DbTransaction? transaction = null)
+    {
+        if (transaction is null)
+            return await InsertAsync(db, purpose, tenantId, proofHash, payload, expiresAt, cancellationToken);
+
+        // Registration already holds an account lock. Its proof and challenge commit together
+        // on the same connection, without borrowing a second connection from the pool.
+        var options = new DbContextOptionsBuilder<TenantDbContext>().UseNpgsql(transaction.Connection!).Options;
+        await using var enlisted = new TenantDbContext(options);
+        await enlisted.Database.UseTransactionAsync(transaction, cancellationToken);
+        return await InsertAsync(enlisted, purpose, tenantId, proofHash, payload, expiresAt, cancellationToken);
+    }
+
+    private async Task<string> InsertAsync<T>(TenantDbContext context, string purpose, string tenantId,
+        string proofHash, T payload, DateTimeOffset expiresAt, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
-        await db.GoogleLoginTransactions.Where(x => x.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
+        await context.GoogleLoginTransactions.Where(x => x.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
         string id = NewSecret();
         var row = new GoogleLoginTransaction
         {
             Id = Hash(id), TenantId = tenantId, Purpose = purpose, BrowserProofHash = proofHash,
             ProtectedPayload = Protector(purpose, tenantId, Hash(id)).Protect(JsonSerializer.Serialize(payload)), ExpiresAt = expiresAt
         };
-        db.GoogleLoginTransactions.Add(row);
-        await db.SaveChangesAsync(cancellationToken);
-        db.Entry(row).State = EntityState.Detached;
+        context.GoogleLoginTransactions.Add(row);
+        await context.SaveChangesAsync(cancellationToken);
+        context.Entry(row).State = EntityState.Detached;
         return id;
     }
 

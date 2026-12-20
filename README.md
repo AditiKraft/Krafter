@@ -91,7 +91,7 @@ Krafter is a **production-ready .NET 10 application template**, not a starter to
 |------|--------------|
 | **Architecture** | Vertical Slice Architecture (VSA), feature-based organization, Minimal APIs, clean separation between Contracts, Backend, and UI |
 | **Frontend** | Hybrid Blazor (WebAssembly + Server), Radzen UI components, code-behind pattern, responsive layouts, theming support |
-| **Security** | JWT authentication, Google OAuth, permission-based authorization, token refresh, ASP.NET Core Identity |
+| **Security** | Passkey and password sign-in, Google OAuth, authenticator 2FA, JWT authentication, permission-based authorization |
 | **Multi-tenancy** | Tenant-aware design with database-level isolation patterns |
 | **Data** | Entity Framework Core 10, PostgreSQL, migrations, soft delete, multiple database contexts (historical queries are not supported) |
 | **Realtime & jobs** | SignalR for live updates, TickerQ for background processing |
@@ -230,9 +230,11 @@ Outside Development, startup requires a private `SecuritySettings__JwtSettings__
 
 </details>
 
-## Two-factor authentication
+## Passkeys and two-factor authentication
 
-Users can enroll an authenticator under **Account → Two-factor authentication**. Enrolled accounts require an authenticator or one-time recovery code after password or Google sign-in. Production enrollment requires persistent, certificate-protected key storage. See [two-factor authentication](docs/two-factor-authentication.md) for setup, API changes, session revocation, recovery and testing.
+Users can add, rename, and remove passkeys under **Account → Passkeys**. Select **Sign in with a passkey** on the login page and confirm with your device or security key. [Passkey setup and deployment](docs/passkeys.md)
+
+Users can enroll an authenticator under **Account → Two-factor authentication**. Enrolled accounts require an authenticator or one-time recovery code after password, Google, or passkey sign-in. Production enrollment requires persistent, certificate-protected key storage. See [two-factor authentication](docs/two-factor-authentication.md) for setup, API changes, session revocation, recovery and testing.
 
 See [dependency security maintenance](docs/dependency-security.md) for the .NET servicing minimum, transitive dependency floors and enforced NuGet audit policy.
 

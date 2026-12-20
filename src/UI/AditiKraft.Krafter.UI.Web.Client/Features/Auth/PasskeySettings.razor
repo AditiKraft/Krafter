@@ -1,0 +1,106 @@
+@page "/account/passkeys"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using AditiKraft.Krafter.Contracts.Common.Auth
+@using AditiKraft.Krafter.Contracts.Contracts.Auth
+
+<PageTitle>Passkeys</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@(GuardMessage is not null && !leavingForLogin)" OnBeforeInternalNavigation="@ProtectAccountChange" />
+<RadzenCard Style="max-width:48rem; margin:1rem auto">
+    <h1>Passkeys</h1>
+    @if (error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false" role="alert">@error</RadzenAlert>
+    }
+    @if (changingCredentials)
+    {
+        <p role="status">Saving your passkey settings. Please wait before leaving this page.</p>
+    }
+    @if (signInMessage is not null)
+    {
+        <p role="status">@signInMessage Your sessions have been revoked. Sign in again to continue.</p>
+        <RadzenButton Text="Sign in again" Click="@SignInAgainAsync" Disabled="@(busy || leavingForLogin)" />
+    }
+    else if (passkeys is null || status is null)
+    {
+        @if (error is null)
+        {
+            <p role="status">Loading passkeys…</p>
+        }
+        else
+        {
+            <RadzenButton Text="Try again" Click="@LoadAsync" Disabled="@busy" />
+        }
+    }
+    else
+    {
+        <h2>Your passkeys</h2>
+        @if (passkeys.Count == 0)
+        {
+            <p>You have no saved passkeys.</p>
+        }
+        else
+        {
+            <p>To enable Delete, enter your password or code under <strong>Verify your identity</strong> below.</p>
+            <ul>
+                @foreach (var key in passkeys)
+                {
+                    <li @key="key.CredentialId" class="rz-mb-3">
+                        @if (editingId == key.CredentialId)
+                        {
+                            <RadzenLabel Text="New passkey name" Component="RenameKey" />
+                            <RadzenTextBox Name="RenameKey" @bind-Value="editedName" MaxLength="@PasskeyLimits.MaximumNameLength" Disabled="@busy" />
+                            <RadzenButton Text="Save name" Click="@SaveNameAsync" Disabled="@(busy || string.IsNullOrWhiteSpace(editedName))" />
+                            <RadzenButton Text="Cancel" Click="@(() => editingId = null)" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
+                        }
+                        else
+                        {
+                            <strong>@key.Name</strong>
+                            <span>@KeyDetails(key)</span>
+                            <RadzenButton Text="Rename" Click="@(() => StartRename(key))" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
+                            <RadzenButton Text="Delete" Click="@(() => DeleteAsync(key))" Disabled="@(busy || !HasProof)" ButtonStyle="ButtonStyle.Danger" />
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
+        <h2>Verify your identity</h2>
+        <p>Verify your identity to add or delete a passkey. Both actions sign you out of your current sessions.</p>
+        @if (status.IsEnabled)
+        {
+            <RadzenLabel Text="Authenticator or recovery code" Component="PasskeyProofCode" />
+            <RadzenTextBox Name="PasskeyProofCode" @bind-Value="proof.Code" Immediate="true" autocomplete="one-time-code" Disabled="@busy" />
+            <div class="rz-my-2">
+                <RadzenCheckBox Name="PasskeyUseRecovery" @bind-Value="proof.UseRecoveryCode" Disabled="@busy" />
+                <RadzenLabel Text="Use a recovery code" Component="PasskeyUseRecovery" />
+            </div>
+            @if (proof.UseRecoveryCode)
+            {
+                <p role="status">Starting passkey registration uses a recovery code even if you cancel.
+                    If you have only one left, generate new codes in <a href="/account/two-factor">Two-factor authentication</a> first.</p>
+            }
+        }
+        else if (status.HasPassword)
+        {
+            <RadzenLabel Text="Current password" Component="PasskeyPassword" />
+            <RadzenPassword Name="PasskeyPassword" @bind-Value="proof.Password" Immediate="true" autocomplete="current-password" Disabled="@busy" />
+        }
+        else
+        {
+            <p>Sign in with Google within the last five minutes, then verify your account email.</p>
+            <RadzenButton Text="Send verification code" Click="@SendCodeAsync" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
+            @if (proof.EnrollmentEmailId is not null)
+            {
+                <p role="status">Enter the eight-digit code sent to your email. It expires at @emailExpires.ToLocalTime().ToString("t").</p>
+                <RadzenLabel Text="Email verification code" Component="PasskeyEmailCode" />
+                <RadzenTextBox Name="PasskeyEmailCode" @bind-Value="proof.Code" Immediate="true" autocomplete="one-time-code" inputmode="numeric" Disabled="@busy" />
+            }
+        }
+
+        <h2 class="rz-mt-4">Add a passkey</h2>
+        <p>Give the passkey a name you will recognize, such as “My phone”.</p>
+        <RadzenLabel Text="Passkey name" Component="NewKeyName" />
+        <RadzenTextBox Name="NewKeyName" @bind-Value="newName" Immediate="true" MaxLength="@PasskeyLimits.MaximumNameLength" Disabled="@busy" />
+        <RadzenButton Text="Add passkey" Click="@AddAsync" Disabled="@(busy || !HasProof || string.IsNullOrWhiteSpace(newName))" />
+    }
+</RadzenCard>

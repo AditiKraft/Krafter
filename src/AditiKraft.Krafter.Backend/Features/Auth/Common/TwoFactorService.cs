@@ -29,7 +29,7 @@ public sealed class TwoFactorService(
     private DateTimeOffset Now => clock.GetUtcNow();
     private string TenantId => tenant.Tenant.Id ?? throw new InvalidOperationException("Tenant context is required.");
 
-    private async Task<T> LockedAsync<T>(string userId, Func<Task<T>> action, CancellationToken cancellationToken,
+    internal async Task<T> LockedAsync<T>(string userId, Func<Task<T>> action, CancellationToken cancellationToken,
         Func<string, int, T>? unavailable = null)
     {
         try
@@ -128,7 +128,7 @@ public sealed class TwoFactorService(
         return await StartLoginAsync(user, ip, "google", primaryTime, cancellationToken);
     }, cancellationToken);
 
-    private async Task<Response<LoginResponse>> StartLoginAsync(ApplicationUser user, string ip, string method,
+    internal async Task<Response<LoginResponse>> StartLoginAsync(ApplicationUser user, string ip, string method,
         DateTimeOffset primaryTime, CancellationToken cancellationToken)
     {
         if (!user.TwoFactorEnabled)
@@ -265,11 +265,8 @@ public sealed class TwoFactorService(
     internal Task<Response<EnrollmentEmail>> PrepareEnrollmentEmailAsync(string userId, ClaimsPrincipal principal,
         CancellationToken cancellationToken) => LockedAsync(userId, async () =>
     {
-        if (!protectionOptions.Value.EnrollmentAllowed)
-        {
-            return Response<EnrollmentEmail>.CustomError("Secure authenticator storage is unavailable.", 503);
-        }
-
+        // This short-lived email proof also authorizes passkey changes. Only authenticator
+        // setup and confirmation require storage for a persistent TOTP secret.
         ApplicationUser? user = await users.FindByIdAsync(userId);
         if (user is null || !await ValidateManagementSessionAsync(user, principal, cancellationToken) ||
             user.TwoFactorEnabled || !TryGetGoogleEnrollmentDeadline(user, principal, out DateTimeOffset signInDeadline) ||
@@ -510,7 +507,7 @@ public sealed class TwoFactorService(
         return Response<RecoveryCodesResponse>.Success(new(codes));
     }, cancellationToken, Response<RecoveryCodesResponse>.CustomError);
 
-    private async Task<bool> ValidateManagementSessionAsync(ApplicationUser user, ClaimsPrincipal principal, CancellationToken cancellationToken)
+    internal async Task<bool> ValidateManagementSessionAsync(ApplicationUser user, ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         // Middleware may have authenticated this request before another transition revoked it.
         // Recheck its original claims against the state reloaded under the account lock.
@@ -534,7 +531,7 @@ public sealed class TwoFactorService(
             ? continuation : null;
     }
 
-    private async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal,
+    internal async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal,
         CancellationToken cancellationToken, bool allowRecoverySetup = false)
     {
         if (user.TwoFactorEnabled)
@@ -559,18 +556,25 @@ public sealed class TwoFactorService(
             await UpdateFailureCountAsync(user, cancellationToken);
             return false;
         }
-        if (await users.HasPasswordAsync(user))
+        cancellationToken.ThrowIfCancellationRequested();
+        bool hasPassword = await users.HasPasswordAsync(user);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!hasPassword)
         {
-            if (string.IsNullOrWhiteSpace(request.Password)) return false;
-            if (await users.CheckPasswordAsync(user, request.Password))
-            {
-                return true;
-            }
-
-            await UpdateFailureCountAsync(user, cancellationToken);
+            return await ConsumeEnrollmentEmailAsync(user, request, principal, cancellationToken);
+        }
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
             return false;
         }
-        return await ConsumeEnrollmentEmailAsync(user, request, principal, cancellationToken);
+
+        bool verified = await users.CheckPasswordAsync(user, request.Password);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!verified)
+        {
+            await UpdateFailureCountAsync(user, cancellationToken);
+        }
+        return verified;
     }
 
     private async Task<bool> ConsumeFactorAsync(ApplicationUser user, string code, bool recovery, CancellationToken cancellationToken)
@@ -665,7 +669,7 @@ public sealed class TwoFactorService(
         return codes;
     }
 
-    private async Task RevokeSessionsAsync(ApplicationUser user, CancellationToken cancellationToken)
+    internal async Task RevokeSessionsAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         user.AuthenticationVersion++;
         logger.LogInformation("Account security changed; previous sessions revoked. Tenant {TenantId}, user {UserId}, version {Version}.",

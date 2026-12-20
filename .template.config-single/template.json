@@ -54,6 +54,7 @@
             "build/UpstreamRelease.cs",
             "build/UpstreamReleaseBranch.cs",
             "tests/AditiKraft.Krafter.Tests/Configuration/UpstreamReleaseBranchTests.cs",
+            "tests/operations/verify-generated-passkeys.py",
             ".github/workflows/main.yml",
             "AditiKraft.Krafter.Dev.slnx",
             "pack-and-install.cmd",

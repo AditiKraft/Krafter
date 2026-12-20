@@ -292,10 +292,10 @@ public sealed class GoogleProvisioningPostgresTests
             { Id = tenantId, Identifier = "blue", IsActive = true, ValidUpto = DateTime.MaxValue }));
     }
 
-    private sealed class AuthorizationState(GoogleLoginState state) : IGoogleLoginTransactionStore
+    private sealed class AuthorizationState(GoogleLoginState state) : IAuthTransactionStore
     {
         public Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload,
-            DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
+            DateTimeOffset expiresAt, CancellationToken cancellationToken, System.Data.Common.DbTransaction? transaction = null) =>
             throw new InvalidOperationException("A rejected account must not produce a credential handoff.");
 
         public Task<T?> TakeAsync<T>(string id, string purpose, string proof, string? tenantId,

@@ -15,24 +15,24 @@ public sealed class GoogleOAuthPostgresTests
     {
         var clock = new MfaClock();
         var keys = new EphemeralDataProtectionProvider();
-        string proof = GoogleLoginTransactionStore.NewSecret();
+        string proof = AuthTransactionStore.NewSecret();
         string tenant = Guid.NewGuid().ToString();
         string id;
         await using (TenantDbContext db = Context())
         {
             await db.Database.MigrateAsync();
-            var store = new GoogleLoginTransactionStore(db, keys, clock);
-            id = await store.CreateAsync("authorize", tenant, GoogleLoginTransactionStore.Hash(proof),
+            var store = new AuthTransactionStore(db, keys, clock);
+            id = await store.CreateAsync("authorize", tenant, AuthTransactionStore.Hash(proof),
                 new Payload("secret-pkce-verifier"), clock.GetUtcNow().AddMinutes(5), default);
-            GoogleLoginTransaction row = await db.GoogleLoginTransactions.SingleAsync(x => x.Id == GoogleLoginTransactionStore.Hash(id));
+            GoogleLoginTransaction row = await db.GoogleLoginTransactions.SingleAsync(x => x.Id == AuthTransactionStore.Hash(id));
             Assert.DoesNotContain("secret-pkce-verifier", row.ProtectedPayload);
         }
         async Task<Payload?> Consume(string givenProof, string givenTenant, IDataProtectionProvider protector)
         {
             await using TenantDbContext db = Context();
-            return await new GoogleLoginTransactionStore(db, protector, clock).TakeAsync<Payload>(id, "authorize", givenProof, givenTenant, default);
+            return await new AuthTransactionStore(db, protector, clock).TakeAsync<Payload>(id, "authorize", givenProof, givenTenant, default);
         }
-        Assert.Null(await Consume(GoogleLoginTransactionStore.NewSecret(), tenant, keys));
+        Assert.Null(await Consume(AuthTransactionStore.NewSecret(), tenant, keys));
         Assert.Null(await Consume(proof, "wrong-tenant", keys));
         Assert.Null(await Consume(proof, tenant, new EphemeralDataProtectionProvider()));
         Payload?[] attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Consume(proof, tenant, keys)));
@@ -46,9 +46,9 @@ public sealed class GoogleOAuthPostgresTests
         var clock = new MfaClock();
         await using TenantDbContext db = Context();
         await db.Database.MigrateAsync();
-        var store = new GoogleLoginTransactionStore(db, new EphemeralDataProtectionProvider(), clock);
-        string nonce = GoogleLoginTransactionStore.NewSecret();
-        string id = await store.CreateAsync("handoff", "tenant", GoogleLoginTransactionStore.Hash(nonce),
+        var store = new AuthTransactionStore(db, new EphemeralDataProtectionProvider(), clock);
+        string nonce = AuthTransactionStore.NewSecret();
+        string id = await store.CreateAsync("handoff", "tenant", AuthTransactionStore.Hash(nonce),
             new Payload("credential-envelope"), clock.GetUtcNow().AddMinutes(1), default);
         clock.Advance(TimeSpan.FromMinutes(2));
         Assert.Null(await store.TakeAsync<Payload>(id, "handoff", nonce, "tenant", default));
@@ -59,21 +59,21 @@ public sealed class GoogleOAuthPostgresTests
     {
         var clock = new MfaClock();
         var keys = new EphemeralDataProtectionProvider();
-        string nonce = GoogleLoginTransactionStore.NewSecret();
+        string nonce = AuthTransactionStore.NewSecret();
         string id;
         await using (TenantDbContext setup = Context())
         {
             await setup.Database.MigrateAsync();
-            id = await new GoogleLoginTransactionStore(setup, keys, clock).CreateAsync("handoff", "tenant",
-                GoogleLoginTransactionStore.Hash(nonce), new Payload("must-not-be-returned"), clock.GetUtcNow().AddMinutes(1), default);
+            id = await new AuthTransactionStore(setup, keys, clock).CreateAsync("handoff", "tenant",
+                AuthTransactionStore.Hash(nonce), new Payload("must-not-be-returned"), clock.GetUtcNow().AddMinutes(1), default);
         }
         var interceptor = new AdvanceAfterConsumption(clock);
         await using TenantDbContext consumer = Context(interceptor);
-        Payload? result = await new GoogleLoginTransactionStore(consumer, keys, clock)
+        Payload? result = await new AuthTransactionStore(consumer, keys, clock)
             .TakeAsync<Payload>(id, "handoff", nonce, "tenant", default);
         Assert.True(interceptor.Advanced);
         Assert.Null(result);
-        Assert.False(await consumer.GoogleLoginTransactions.AnyAsync(x => x.Id == GoogleLoginTransactionStore.Hash(id)));
+        Assert.False(await consumer.GoogleLoginTransactions.AnyAsync(x => x.Id == AuthTransactionStore.Hash(id)));
     }
 
     private static TenantDbContext Context(IInterceptor? interceptor = null)

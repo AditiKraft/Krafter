@@ -1,5 +1,7 @@
 using System.Security.Claims;
+using System.Text.Json;
 using AditiKraft.Krafter.Contracts.Common;
+using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -20,6 +22,151 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class LoginFailureRenderingTests
 {
+    [Fact]
+    public async Task OpenPasskeyPromptClearsPasswordAndSuppressesAQueuedSessionRedirect()
+    {
+        await using var page = new LoginPage("", "/users", authenticated: true);
+        var finish = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Browser.PasskeysSupported = true;
+        page.Browser.Prompt = () => finish.Task;
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            page.Form.Data.Password = "unfinished-password";
+            Task click = page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            try
+            {
+                Assert.Equal(1, page.Browser.Prompts);
+                Assert.Empty(page.Form.Data.Password);
+                Assert.True(page.PasskeyButton.Disabled);
+                Assert.True(page.GoogleButton.Disabled);
+                await page.GoogleButton.Click.InvokeAsync(new MouseEventArgs());
+                await page.Form.Submit.InvokeAsync(page.Form.Data);
+                Assert.Equal(0, page.Browser.NonceWrites);
+                Assert.Equal(0, page.Authentication.PasswordExchanges);
+                await ((IHandleAfterRender)page.Component).OnAfterRenderAsync();
+                Assert.Null(page.Navigation.Target);
+            }
+            finally
+            {
+                finish.TrySetResult("""{"error":"The passkey request was canceled."}""");
+                await click.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            Assert.Contains("The passkey request was canceled.", page.Root.ToHtmlString());
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Null(page.Navigation.Target);
+        });
+    }
+
+    [Fact]
+    public async Task LeavingLoginCancelsTheActivePasskeyPromptWithoutStartingAnExchange()
+    {
+        await using var page = new LoginPage("", "/users", authenticated: false);
+        var finish = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Browser.PasskeysSupported = true;
+        page.Browser.Prompt = () => finish.Task;
+        await page.RenderAsync();
+
+        await page.RunAsync(async () =>
+        {
+            Task click = page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            try
+            {
+                Assert.NotNull(page.Browser.PromptOwner);
+                await page.DisposeRendererAsync();
+                await click.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(page.Browser.PromptOwner, page.Browser.CanceledOwner);
+                Assert.Equal(0, page.Authentication.PasskeyExchanges);
+                Assert.Null(page.Navigation.Target);
+            }
+            finally
+            {
+                finish.TrySetResult("""{"credentialJson":"{}"}""");
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"credentialJson\":\"[]\"}")]
+    [InlineData("exception")]
+    [InlineData("canceled")]
+    public async Task MissingOrCanceledPasskeyResultNeverStartsAnExchangeAndAllowsRetry(string response)
+    {
+        await using var page = new LoginPage("", "/users", authenticated: false);
+        page.Browser.PasskeysSupported = true;
+        page.Browser.Prompt = () => response switch
+        {
+            "exception" => throw new InvalidOperationException("private-device-error"),
+            "canceled" => throw new OperationCanceledException(),
+            _ => Task.FromResult(response)
+        };
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            page.Form.Data.Password = "unfinished-password";
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Empty(page.Form.Data.Password);
+            Assert.Equal(0, page.Authentication.PasskeyExchanges);
+            Assert.Null(page.Navigation.Target);
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Contains("role=\"alert\"", page.Root.ToHtmlString());
+            Assert.DoesNotContain("private-device-error", page.Root.ToHtmlString());
+
+            page.Browser.Prompt = () => Task.FromResult("""{"credentialJson":"{}"}""");
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Equal(1, page.Authentication.PasskeyExchanges);
+            Assert.Equal("/users", page.Navigation.Target);
+        });
+    }
+
+    [Theory]
+    [InlineData("/account/passkeys?tab=security", false, "/account/passkeys?tab=security")]
+    [InlineData("/account/passkeys?tab=security", true, "/account/passkeys?tab=security")]
+    [InlineData("/login?ReturnUrl=%2Fusers%3Ffilter%3Dactive", false, "/users?filter=active")]
+    [InlineData("/login?ReturnUrl=%2Fusers%3Ffilter%3D%2Flogin%23details", true, "/users?filter=/login#details")]
+    [InlineData("/login?ReturnUrl=%2F%2Foutside.example.test", true, "/")]
+    [InlineData("/Account/Login", false, "/")]
+    public async Task PasskeySignInReturnsToTheRequestedLocalPage(string path, bool requireMfa, string expected)
+    {
+        await using var page = new LoginPage("https://blue.example.test" + path, authenticated: false);
+        page.Browser.PasskeysSupported = true;
+        page.Authentication.ChallengeOnLogin = requireMfa;
+        await page.RenderAsync();
+
+        await page.RunAsync(async () =>
+        {
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Equal(1, page.Authentication.PasskeyExchanges);
+            if (requireMfa)
+            {
+                Assert.Null(page.Navigation.Target);
+                Assert.DoesNotContain("Sign in with a passkey", page.Root.ToHtmlString());
+                TwoFactorRequest request = page.VerificationForm.Data;
+                request.Code = "123456";
+                await page.VerificationForm.Submit.InvokeAsync(request);
+            }
+            Assert.Equal(expected, page.Navigation.Target);
+        });
+    }
+
+    [Fact]
+    public async Task UnsupportedBrowserKeepsTheSignInFormAvailable()
+    {
+        await using var page = new LoginPage("", "/users", authenticated: false);
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            string html = page.Root.ToHtmlString();
+            Assert.Contains("Passkeys need a supported browser and a secure connection.", html);
+            Assert.Contains("name=\"Email\"", html);
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Null(page.Navigation.Target);
+        });
+    }
+
     [Theory]
     [InlineData(false, "login-with-google-dark.svg")]
     [InlineData(true, "login-with-google-light.svg")]
@@ -160,7 +307,7 @@ public sealed class LoginFailureRenderingTests
     public async Task CancelingPasswordMfaReturnsToTheFormWithAnEmptyPassword()
     {
         await using var page = new LoginPage("", "/users", authenticated: false);
-        page.Authentication.ChallengeOnPasswordLogin = true;
+        page.Authentication.ChallengeOnLogin = true;
         await page.RenderAsync();
         await page.RunAsync(async () =>
         {
@@ -303,6 +450,7 @@ public sealed class LoginFailureRenderingTests
         await using var page = new LoginPage("", "/users", authenticated: true);
         var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         page.Browser.NonceWrite = stored.Task;
+        page.Browser.PasskeysSupported = true;
         await page.RenderAsync();
 
         await page.RunAsync(async () =>
@@ -311,10 +459,13 @@ public sealed class LoginFailureRenderingTests
             try
             {
                 Assert.True(page.GoogleButton.Disabled);
+                Assert.True(page.PasskeyButton.Disabled);
                 await page.GoogleButton.Click.InvokeAsync(new MouseEventArgs());
+                await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
                 await page.Form.Submit.InvokeAsync(page.Form.Data);
                 await ((IHandleAfterRender)page.Component).OnAfterRenderAsync();
 
+                Assert.Equal(0, page.Browser.Prompts);
                 Assert.Equal(1, page.Browser.NonceWrites);
                 Assert.Equal(0, page.Authentication.PasswordExchanges);
                 Assert.Null(page.Navigation.Target);
@@ -375,6 +526,7 @@ public sealed class LoginFailureRenderingTests
             registrations.AddSingleton<NavigationManager>(Navigation);
             registrations.AddSupplyValueFromQueryProvider();
             registrations.AddSingleton<IJSRuntime>(Browser);
+            registrations.AddSingleton<IPasskeyLoginApi, PasskeyOptionsApi>();
             registrations.AddSingleton<IAuthenticationService>(Authentication);
             registrations.AddSingleton<ThemeService>();
             registrations.AddSingleton<ThemeManager>();
@@ -392,6 +544,7 @@ public sealed class LoginFailureRenderingTests
         public ThemeManager Theme => services.GetRequiredService<ThemeManager>();
         public RadzenButton GoogleButton => components.All.OfType<RadzenButton>().Single(button =>
             button.Attributes?.TryGetValue("aria-label", out object? label) == true && Equals(label, "Sign in with Google"));
+        public RadzenButton PasskeyButton => components.All.OfType<RadzenButton>().Single(button => button.Text == "Sign in with a passkey");
         public RadzenImage GoogleImage => components.All.OfType<RadzenImage>().Single();
         public RadzenTemplateForm<TokenRequest> Form => components.All.OfType<RadzenTemplateForm<TokenRequest>>().Single();
         public RadzenTemplateForm<TwoFactorRequest> VerificationForm => components.All.OfType<RadzenTemplateForm<TwoFactorRequest>>().Single();
@@ -459,13 +612,26 @@ public sealed class LoginFailureRenderingTests
         public string? VerifiedCode { get; private set; }
         public bool VerifiedWithRecoveryCode { get; private set; }
         public event Action<string?>? LoginChange { add { } remove { } }
+        public bool ChallengeOnLogin { get; set; }
+        public int PasskeyExchanges { get; private set; }
         public int PasswordExchanges { get; private set; }
-        public bool ChallengeOnPasswordLogin { get; set; }
+
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request)
+        {
+            PasskeyExchanges++;
+            return CompleteLoginAsync();
+        }
+
         public Task<bool> LoginAsync(TokenRequest model)
         {
             PasswordExchanges++;
-            if (ChallengeOnPasswordLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
-            return Task.FromResult(!ChallengeOnPasswordLogin);
+            return CompleteLoginAsync();
+        }
+
+        private Task<bool> CompleteLoginAsync()
+        {
+            if (ChallengeOnLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
+            return Task.FromResult(!ChallengeOnLogin);
         }
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) => Task.FromResult(true);
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery)
@@ -480,21 +646,46 @@ public sealed class LoginFailureRenderingTests
         public void CancelTwoFactor() { PendingChallenge = null; ErrorMessage = null; }
     }
 
+    private sealed class PasskeyOptionsApi : IPasskeyLoginApi
+    {
+        public Task<Response<PasskeyOptionsResponse>> LoginOptionsAsync(string? browserProof = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(Response<PasskeyOptionsResponse>.Success(new("ceremony", "{}")));
+        public Task<Response<LoginResponse>> LoginAsync(PasskeyLoginRequest request, string? browserProof = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+    }
+
     private sealed class LoginJavaScript : IJSRuntime
     {
+        public bool PasskeysSupported { get; set; }
+        public int Prompts { get; private set; }
+        public Func<Task<string>> Prompt { get; set; } = () => Task.FromResult("""{"credentialJson":"{}"}""");
+        public string? PromptOwner { get; private set; }
+        public string? CanceledOwner { get; private set; }
         public Task NonceWrite { get; set; } = Task.CompletedTask;
         public int NonceWrites { get; private set; }
 
-        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         {
-            if (identifier == "sessionStorage.setItem" && args is ["krafter-google-browser-nonce", _])
+            switch (identifier)
             {
-                NonceWrites++;
-                if (NonceWrites == 1) await NonceWrite;
+                case "krafterPasskeys.supported":
+                    return (TValue)(object)PasskeysSupported;
+                case "krafterPasskeys.prompt":
+                    Prompts++;
+                    PromptOwner = (string)args![0]!;
+                    return JsonSerializer.Deserialize<TValue>(await Prompt().WaitAsync(cancellationToken), JsonSerializerOptions.Web)!;
+                case "krafterPasskeys.cancel":
+                    CanceledOwner = (string)args![0]!;
+                    break;
+                case "sessionStorage.setItem" when args is ["krafter-google-browser-nonce", _]:
+                    NonceWrites++;
+                    if (NonceWrites == 1) await NonceWrite;
+                    break;
             }
             return default!;
         }
-
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
     }
 }

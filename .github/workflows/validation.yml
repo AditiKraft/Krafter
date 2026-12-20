@@ -34,7 +34,24 @@ jobs:
         run: docker exec "${{ job.services.postgres.id }}" createdb --username krafter_test krafter_oauth_tests
       - name: Check operator recovery with psql
         run: python3 tests/operations/verify-operator-recovery.py docker exec -i "${{ job.services.postgres.id }}" psql -U krafter_test -d krafter_mfa_tests
+      - name: Prepare Chromium for passkey tests
+        if: github.event_name == 'pull_request' && hashFiles('tests/operations/verify-generated-passkeys.py') != ''
+        timeout-minutes: 15
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libnss3-tools postgresql-client
+          python3 -m venv "$RUNNER_TEMP/browser-tests"
+          source "$RUNNER_TEMP/browser-tests/bin/activate"
+          python -m pip install 'playwright==1.62.0'
+          python -m playwright install --with-deps --only-shell chromium
+          echo "$RUNNER_TEMP/browser-tests/bin" >> "$GITHUB_PATH"
+          echo "KRAFTER_TEST_PASSKEYS=1" >> "$GITHUB_ENV"
       - name: Restore, build and test
+        env:
+          PGPASSWORD: krafter_ci_only
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |
           if [ -f build/UpstreamRelease.cs ]; then
             dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --configuration Release

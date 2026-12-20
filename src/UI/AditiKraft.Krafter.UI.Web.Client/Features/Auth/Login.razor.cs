@@ -3,6 +3,7 @@ using System.Text;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using AditiKraft.Krafter.UI.Web.Client.Features.Auth.Common;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -15,7 +16,7 @@ public partial class Login(
     ThemeManager themeManager,
     AppUrls appUrls,
     Blazored.SessionStorage.ISessionStorageService sessionStorage
-) : ComponentBase, IDisposable
+) : ComponentBase, IAsyncDisposable
 {
     [CascadingParameter] public Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -32,7 +33,9 @@ public partial class Login(
         _ => null
     };
     private string? sessionCheckError;
-    private string? DisplayError => authenticationService.ErrorMessage ?? QueryErrorMessage ?? sessionCheckError;
+    private BrowserPasskeyPrompt? passkeyPrompt;
+    private string? passkeyError;
+    private string? DisplayError => passkeyError ?? authenticationService.ErrorMessage ?? QueryErrorMessage ?? sessionCheckError;
 
     [CascadingParameter] public bool IsMobileDevice { get; set; }
 
@@ -60,10 +63,12 @@ public partial class Login(
         });
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        TokenRequestInput.Password = verification.Code = string.Empty;
         themeManager.ThemeChangeRequested -= OnThemeChangedAsync;
+        if (passkeyPrompt is not null) await passkeyPrompt.DisposeAsync();
     }
 
     protected override async Task OnInitializedAsync()
@@ -115,9 +120,10 @@ public partial class Login(
     {
         if (isBusy || _disposed) return false;
 
-        // A session check can finish while the browser is still storing the Google nonce.
+        // A session check can finish during a device prompt or Google nonce write.
         _signInStarted = true;
         _shouldRedirect = false;
+        passkeyError = null;
         sessionCheckError = null;
         isBusy = true;
         return true;
@@ -138,15 +144,47 @@ public partial class Login(
         if (!TryStartSignIn()) return;
         try
         {
-            bool success = await authenticationService.LoginAsync(loginArgs);
-            if (success || authenticationService.PendingChallenge is not null)
-                loginArgs.Password = string.Empty;
-
-            if (success && !_disposed)
+            if (await authenticationService.LoginAsync(loginArgs) && !_disposed)
                 navigationManager.NavigateTo(SafeReturnUrl());
         }
         finally
         {
+            loginArgs.Password = string.Empty;
+            isBusy = false;
+        }
+    }
+
+    private async Task SignInWithPasskeyAsync()
+    {
+        if (authenticationService.PendingChallenge is not null || !TryStartSignIn()) return;
+
+        TokenRequestInput.Password = string.Empty;
+        try
+        {
+            passkeyPrompt ??= new BrowserPasskeyPrompt(Js);
+            var credential = await passkeyPrompt.RunAsync(register: false, ct => Passkeys.LoginOptionsAsync(cancellationToken: ct));
+            if (_disposed) return;
+            if (credential.Error is not null)
+            {
+                passkeyError = credential.Error;
+                return;
+            }
+
+            bool success = await authenticationService.LoginWithPasskeyAsync(new PasskeyLoginRequest
+            {
+                CeremonyId = credential.CeremonyId!,
+                CredentialJson = credential.CredentialJson!
+            });
+            if (success && !_disposed)
+                navigationManager.NavigateTo(SafeReturnUrl());
+        }
+        catch (Exception)
+        {
+            passkeyError = "Unable to sign in with a passkey. Try again or use another sign-in method.";
+        }
+        finally
+        {
+            TokenRequestInput.Password = string.Empty;
             isBusy = false;
         }
     }

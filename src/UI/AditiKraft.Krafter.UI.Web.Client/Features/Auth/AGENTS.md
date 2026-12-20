@@ -1,14 +1,14 @@
 # Auth UI Feature AI Instructions
 
-> **SCOPE**: Login UI, Google external login, and auth state handling.
+> **SCOPE**: Login UI, Google external login, passkeys, and auth state handling.
 > **PARENT**: See also: ../../../AGENTS.md
 
 ## 1. Core Principles
 - Use `IAuthenticationService` for login/logout/refresh; do not call `IAuthApi` directly.
 - `AuthTokenService` owns expiry checks, refresh, and initial token synchronization. Use `NeedsRefresh` for the shared one-minute refresh window. Check the exchange cancellation token before saving its response. A realtime caller can independently cancel its wait after a shared browser token rotation has started.
 - Keep token reads, refresh, and storage writes inside `TokenRefreshCoordinator`. It is shared across browser API clients and scoped on the server.
-- Primary, Google and MFA sign-in exchanges also hold that coordinator through cookie processing and local credential persistence. Notify login/heading subscribers only after releasing it, because subscribers can request tokens again.
-- On the login page, a rejected current-session check or failed refresh shows the sign-in form and leaves shared credentials available to other tabs. A validation outage lets the user retry. A definitive rejection applies only to the credential this tab checked. Clear the accepted password when primary login issues an MFA challenge.
+- Password, Google, passkey and MFA sign-in exchanges also hold that coordinator through cookie processing and local credential persistence. Notify login/heading subscribers only after releasing it, because subscribers can request tokens again.
+- On the login page, a rejected current-session check or failed refresh shows the sign-in form and leaves shared credentials available to other tabs. A validation outage lets the user retry. A definitive rejection applies only to the credential this tab checked. Clear the password after each password attempt, before opening a passkey prompt and on disposal.
 - On other pages, automatic cleanup after a failed refresh checks the stored credential and passes the observed `AuthTokenService.SessionVersion` to `LogoutAsync`. This generation tracks sign-in intent in this tab. Preserve newer sign-ins, pending MFA and material protected by `AccountSecurityNavigationGuard`. Explicit sign-out omits the expected version.
 - Server HTTP-client scopes do not share that coordinator. `ServerAuthApiService` uses the shared `HybridCache` to combine refresh calls for the exact access/refresh token pair. Successful responses stay in local memory for five seconds so each request can save the same new cookies. Cache keys contain a hash, not credentials; refresh results never go to the distributed cache.
 - Different token pairs refresh independently. Failed responses are not cached, and canceling one waiter does not cancel another waiting request. This coordination is within one UI server process; it is not a distributed lock.
@@ -17,7 +17,7 @@
 - Preserve `ReturnUrl` during login and Google callback.
 - Google sign-in must remain a named semantic button with keyboard activation and visible focus. Keep its light/dark image decorative; route both themes through the same existing nonce-bound `StartGoogleLoginAsync` flow.
 - Login observes `ThemeManager.ThemeChangeRequested` so its Google image updates when stored preferences load after rendering. Unsubscribe on disposal and ignore callbacks queued before disposal.
-- Call `TryStartSignIn()` before awaiting password, Google or MFA work. This prevents overlapping actions and cancels any queued session redirect. Release `isBusy` in `finally` and skip navigation after disposal.
+- Call `TryStartSignIn()` before awaiting password, Google, passkey or MFA work. This prevents overlapping actions and cancels any queued session redirect. Release `isBusy` in `finally` and skip navigation after disposal.
 - The Google callback uses the normalized handoff destination directly on success and forwards it to `/login` as `ReturnUrl` for MFA or retry. Keep the destination out of global state.
 - Use injected `AppUrls.GetGoogleRedirectUri()` for Google callbacks in every environment. Backend uses the same method for code exchange. Read [Configure application URLs](../../../../../docs/url-configuration.md) when changing callback or deployment settings.
 
@@ -26,6 +26,7 @@
 - Login/logout orchestration, refresh, or token storage? Use `../../Infrastructure/Auth/`.
 - Server cookies or JWT events? Use `../../../AditiKraft.Krafter.UI.Web/Infrastructure/Auth/`.
 - Standard login? Use `AuthenticationService.LoginAsync(TokenRequest)`.
+- Passkey login? Start `BrowserPasskeyPrompt` from the button click and finish through `IAuthenticationService.LoginWithPasskeyAsync`.
 - Google login? Navigate through the root UI's `/authentication/google/start`; the server owns `/google-callback`. The browser redeems the proof-bound handoff at `/google-complete`.
 - Already authenticated? Preserve a pending sign-in or current error; otherwise revalidate and redirect to the safe `ReturnUrl` or `/`.
 
@@ -69,6 +70,12 @@ navigationManager.NavigateTo(target, replace: true);
 - `src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthTokenService.cs`
 - `src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/TokenRefreshCoordinator.cs`
 
+## Passkeys
+
+- The login page requests anonymous options through `IPasskeyLoginApi`. `AuthenticationService` uses the same client to exchange the assertion. Use `IPasskeyApi` for account management. Both clients call the current UI origin in the browser. The UI server binds each ceremony to an HttpOnly cookie and forwards its proof to Backend.
+- Keep the device prompt in the browser. `BrowserPasskeyPrompt` checks support before requesting options. On disposal, cancel the pending request and browser prompt and ignore any late result.
+- Hide the passkey button while an MFA challenge is pending. A successful passkey assertion can still require local MFA. Use `SafeReturnUrl()` only when sign-in completes. After registering or deleting a passkey, prompt for fresh sign-in.
+
 ## Two-factor authentication
 - MFA members of authentication interfaces are mandatory contracts. Production implementations supply them; unrelated test doubles explicitly declare unsupported MFA behavior.
 - Pass caller cancellation through BFF and Refit calls. `AuthApiErrors` propagates an explicitly canceled caller token and converts dependency timeouts to an error envelope.
@@ -76,7 +83,7 @@ navigationManager.NavigateTo(target, replace: true);
 - `AuthenticationService` keeps pending challenges only in scoped flow memory. It persists tokens only after completed authentication; invalid credentials show a persistent error instead of forcing a reload.
 - `LogoutAsync` returns success only after server cookie removal and local cleanup. Serialize it with refresh/current-token writes through `TokenRefreshCoordinator`, releasing the coordinator before auth events or navigation. On failure, keep pending MFA/recovery state, display the fixed retryable `ErrorMessage`, and retry sign-out without replaying a completed security mutation.
 - `Login.razor` handles authenticator/recovery verification. The Google callback returns to this flow when local MFA is required.
-- `TwoFactorSettings.razor` uses `ITwoFactorApi` for management and holds setup/recovery responses only in transient component state. Do not prerender/persist these secrets, put them in URLs, or capture them in screenshots.
+- `TwoFactorSettings.razor.cs` uses `ITwoFactorApi` for management and holds setup/recovery responses only in transient component state. Do not prerender/persist these secrets, put them in URLs, or capture them in screenshots.
 - `AuthCookieMiddleware` distinguishes primary `LoginResponse` from completed `TokenResponse`, including `/api/two-factor/login`. Pending responses must never write authentication cookies.
 - `AuthTokenBffEndpoints` maps split-host primary proxies and shared current/logout routes; single-host selects only `MapClientSessionEndpoints` because backend operation routes are direct.
 - Current-token GET responses contain credentials: set `Cache-Control: no-store` before reading storage, including error/challenge responses, even when no fresh cookie is written.
@@ -92,7 +99,7 @@ navigationManager.NavigateTo(target, replace: true);
 
 ---
 Last Updated: 2026-12-20
-Verified Against: src/AditiKraft.Krafter.Contracts/Common/Auth/LocalReturnPath.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Auth/ServerAuthApiService.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Login.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/GoogleCallback.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthenticationService.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
+Verified Against: src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Common/BrowserPasskeyPrompt.cs, src/AditiKraft.Krafter.Contracts/Common/Auth/LocalReturnPath.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Auth/ServerAuthApiService.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Login.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/GoogleCallback.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthenticationService.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
 ---
 
 

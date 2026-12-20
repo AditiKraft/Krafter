@@ -1,6 +1,8 @@
 @page "/login"
 @page "/Account/Login"
 @using AditiKraft.Krafter.Contracts.Contracts.Auth
+@inject IJSRuntime Js
+@inject IPasskeyLoginApi Passkeys
 <RadzenRow Gap="0" Class="kr-auth-panel">
 
     @if (IsMobileDevice == false)
@@ -26,6 +28,11 @@
                     <RadzenImage Path="@(themeManager.CurrentActive == ThemeManager.ThemePreference.Light ? "login-with-google-dark.svg" : "login-with-google-light.svg")"
                                  AlternateText="" aria-hidden="true" />
                 </RadzenButton>
+                @if (authenticationService.PendingChallenge is null)
+                {
+                    <RadzenButton Text="Sign in with a passkey" Icon="key" ButtonType="ButtonType.Button"
+                                  ButtonStyle="ButtonStyle.Light" Disabled="isBusy" Click="@SignInWithPasskeyAsync" />
+                }
             </RadzenStack>
 
             <RadzenText TextAlign="TextAlign.Center" TextStyle="TextStyle.Body1" Class="rz-my-2">
@@ -75,7 +82,7 @@
                             <RadzenLabel Text="Password" Component="Password"/>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="10">
-                            <RadzenPassword Style="width: 100%" @bind-Value="@TokenRequestInput.Password" Name="Password" Disabled="isBusy"/>
+                            <RadzenPassword Style="width: 100%" @bind-Value="@TokenRequestInput.Password" Name="Password" Immediate="true" Disabled="isBusy"/>
                         </RadzenColumn>
                         <ValidationMessage For="@(() => TokenRequestInput.Password)"/>
                     </RadzenRow>

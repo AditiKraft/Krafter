@@ -18,7 +18,7 @@ public sealed record GoogleAccountProof(string Email, string GivenName, string F
     long AuthenticatedAt, string? UserId, int AuthenticationVersion);
 public sealed record GoogleHandoff(string TenantId, string TenantIdentifier, string UiOrigin, GoogleAccountProof Account);
 
-public sealed class GoogleOAuthFlow(IGoogleLoginTransactionStore transactions, ITenantFinderService tenants,
+public sealed class GoogleOAuthFlow(IAuthTransactionStore transactions, ITenantFinderService tenants,
     IGoogleAccountAuthenticator authenticator, AppUrls urls, IConfiguration configuration, TimeProvider clock)
 {
     public const string AuthorizationPurpose = "authorize";
@@ -26,8 +26,8 @@ public sealed class GoogleOAuthFlow(IGoogleLoginTransactionStore transactions, I
 
     public async Task<Response<GoogleLoginStartResponse>> StartAsync(GoogleLoginStartRequest request, CancellationToken cancellationToken)
     {
-        if (!GoogleLoginTransactionStore.IsSecret(request.ClientNonceHash) ||
-            !GoogleLoginTransactionStore.IsSecret(request.RootCorrelationHash) || request.ReturnUrl?.Length > 2048)
+        if (!AuthTransactionStore.IsSecret(request.ClientNonceHash) ||
+            !AuthTransactionStore.IsSecret(request.RootCorrelationHash) || request.ReturnUrl?.Length > 2048)
             return Response<GoogleLoginStartResponse>.BadRequest("Invalid Google login request.");
         (Tenant Tenant, Uri Origin)? destination = await ResolveOriginAsync(request.UiOrigin, cancellationToken);
         if (destination is null)

@@ -22,6 +22,7 @@ public class AuthCookieMiddleware(RequestDelegate next)
     private static readonly Dictionary<string, TokenEndpoint> Endpoints = new(StringComparer.OrdinalIgnoreCase)
     {
         [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login"] = TokenEndpoint.PrimaryLogin,
         [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"] = TokenEndpoint.PrimaryLogin,
         [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login"] = TokenEndpoint.TwoFactorLogin,
         [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}"] = TokenEndpoint.Refresh

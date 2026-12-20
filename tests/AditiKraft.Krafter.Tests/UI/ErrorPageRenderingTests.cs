@@ -113,6 +113,7 @@ public sealed class ErrorPageRenderingTests
         public TwoFactorChallengeResponse? PendingChallenge => null;
         public string? ErrorMessage => null;
         public event Action<string?>? LoginChange { add { } remove { } }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => throw new NotSupportedException();
         public Task<bool> LoginAsync(TokenRequest model) => throw new NotSupportedException();
         public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null) => throw new NotSupportedException();
         public Task<bool> VerifyTwoFactorAsync(string code, bool recovery) => throw new NotSupportedException();
