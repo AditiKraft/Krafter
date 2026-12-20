@@ -41,3 +41,17 @@ jobs:
           else
             dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
           fi
+      - name: Test passkeys with and without MFA in both generated apps
+        if: github.event_name == 'pull_request' && hashFiles('tests/operations/verify-generated-passkeys.py') != ''
+        timeout-minutes: 15
+        env:
+          PGPASSWORD: krafter_ci_only
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libnss3-tools postgresql-client
+          python3 -m venv "$RUNNER_TEMP/browser-tests"
+          source "$RUNNER_TEMP/browser-tests/bin/activate"
+          python -m pip install 'playwright==1.62.0'
+          python -m playwright install --with-deps --only-shell chromium
+          python tests/operations/verify-generated-passkeys.py "$PWD/nupkg/AditiKraft.Krafter.Templates.1.0.0-ci.$GITHUB_RUN_ID.nupkg"

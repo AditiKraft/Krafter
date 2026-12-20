@@ -44,6 +44,7 @@ ARTIFACT_NAMES = (
 UPSTREAM_FILES = (
     "build/UpstreamRelease.cs", "build/UpstreamReleaseBranch.cs", ".github/workflows/main.yml",
     "tests/AditiKraft.Krafter.Tests/Configuration/UpstreamReleaseBranchTests.cs",
+    "tests/operations/verify-generated-passkeys.py",
 )
 
 
