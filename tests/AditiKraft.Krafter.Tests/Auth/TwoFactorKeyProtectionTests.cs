@@ -12,6 +12,20 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class TwoFactorKeyProtectionTests
 {
+    [Theory]
+    [InlineData("Production", null)]
+    [InlineData("Staging", "   ")]
+    public void NonDevelopmentRejectsExplicitKeyRingWithoutCertificate(string environment, string? certificatePath)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
+        builder.Configuration["TwoFactor:KeyRingPath"] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        builder.Configuration["TwoFactor:KeyEncryptionCertificatePath"] = certificatePath;
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => builder.AddTwoFactorProtection());
+
+        Assert.Contains("TwoFactor:KeyEncryptionCertificatePath", error.Message);
+    }
+
     [Fact]
     public async Task SharedMfaKeysPreserveExistingIdentityResetLinks()
     {

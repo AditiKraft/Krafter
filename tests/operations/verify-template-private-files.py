@@ -79,6 +79,32 @@ def generated_leaks(directory, marker=PRIVATE_MARKER):
                   if path.is_file() and marker in path.read_bytes())
 
 
+def verify_web_publish(dotnet, env, output):
+    # Exercise the generated Directory.Build.props against the real Web SDK defaults.
+    probe = output / "PublishProbe"
+    probe.mkdir()
+    (probe / "Probe.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup>'
+        '<TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    (probe / "Program.cs").write_text('System.Console.WriteLine("Publish probe");')
+    for name in PRIVATE_NAMES:
+        if name.lower().endswith(".json"):
+            sentinel = probe / name
+            sentinel.parent.mkdir(parents=True, exist_ok=True)
+            sentinel.write_bytes(b'{"marker":"' + PRIVATE_MARKER + b'"}')
+    public = ("appsettings.json", "appsettings.Development.json")
+    for name in public:
+        (probe / name).write_text("{}")
+    published = output / "published"
+    run([dotnet, "publish", "Probe.csproj", "-c", "Release", "-o", str(published)], env, cwd=probe)
+    for directory in (probe / "bin/Release/net10.0", published):
+        for name in generated_leaks(directory):
+            yield f"Private settings copied to {directory.relative_to(output)}: {name}"
+        for name in public:
+            if not (directory / name).is_file():
+                yield f"Missing public settings in {directory.relative_to(output)}: {name}"
+
+
 def archive_results(package):
     with zipfile.ZipFile(package) as archive:
         names = archive.namelist()
@@ -186,6 +212,8 @@ def verify(source, dotnet, revision, workspace):
             if "--target Validate" not in workflow or any(
                     token in workflow for token in ("NuGet/login", "NuGetPAT", "DeploymentWebhookUrl")):
                 generated["automation_errors"].append("Application CI must validate without upstream publishing credentials")
+            if install_kind == "package":
+                generated["automation_errors"].extend(verify_web_publish(dotnet, env, output))
             summary["generated"].append(generated)
     print(json.dumps(summary, indent=2))
     return int(any(result["private_files"] or result["artifact_files"] or result["missing_public_examples"]

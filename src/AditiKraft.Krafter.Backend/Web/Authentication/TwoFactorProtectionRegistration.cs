@@ -14,6 +14,14 @@ internal static class TwoFactorProtectionRegistration
         string? keyRing = builder.Configuration["TwoFactor:KeyRingPath"];
         string? certificatePath = builder.Configuration["TwoFactor:KeyEncryptionCertificatePath"];
 
+        // Google OAuth can create keys in this ring even when MFA enrollment is disabled.
+        if (!builder.Environment.IsDevelopment() && !string.IsNullOrWhiteSpace(keyRing) &&
+            string.IsNullOrWhiteSpace(certificatePath))
+        {
+            throw new InvalidOperationException(
+                "Configure TwoFactor:KeyEncryptionCertificatePath when setting TwoFactor:KeyRingPath outside Development.");
+        }
+
         if (!string.IsNullOrWhiteSpace(certificatePath))
         {
             builder.Services.AddKeyedSingleton<X509Certificate2>(key, (_, _) =>
