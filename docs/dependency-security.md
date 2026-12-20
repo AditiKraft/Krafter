@@ -13,7 +13,7 @@ Some parent libraries still request older transitive packages. Explicit referenc
 | Backend and its consumers | Newtonsoft.Json 13.0.4 | TickerQ Dashboard's legacy ASP.NET dependency graph requests 11.0.2. |
 | Build tool | System.Security.Cryptography.Xml 10.0.16 | Replaces Fallout's older XML dependency and requires the matching patched System.Security.Cryptography.Pkcs 10.0.16. |
 
-Web projects receive patched XML/PKCS assemblies from the ASP.NET Core shared framework. The test project explicitly references that framework as well, enabling the SDK to prune the legacy dashboard's redundant XML package graph. Do not add a redundant XML package reference to web projects or suppress the SDK's package-pruning diagnostics.
+Web projects receive patched XML/PKCS assemblies from the ASP.NET Core shared framework. The test project and migrator exit probe explicitly reference that framework as well, enabling the SDK to prune the legacy dashboard's redundant XML package graph. Do not add a redundant XML package reference to web projects or suppress the SDK's package-pruning diagnostics.
 
 Keep these references until the parent graph resolves safe versions without them. Review the resolved dependency graph before removing a floor; fixing a package in a private design-time graph alone does not protect downstream projects.
 

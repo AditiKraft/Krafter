@@ -23,6 +23,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AditiKraft.Krafter.Tests/AditiKraft.Krafter.Tests.csproj" />
+    <Project Path="tests/operations/MigratorExitProbe/MigratorExitProbe.csproj" />
   </Folder>
   <Project Path="build/_build.csproj" />
 </Solution>
