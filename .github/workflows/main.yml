@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  validate:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -29,9 +29,6 @@ jobs:
     env:
       KRAFTER_TEST_POSTGRES: Host=localhost;Port=5432;Database=krafter_mfa_tests;Username=krafter_test;Password=krafter_ci_only
       KRAFTER_TEST_OAUTH_POSTGRES: Host=localhost;Port=5432;Database=krafter_oauth_tests;Username=krafter_test;Password=krafter_ci_only
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
       - name: Setup .NET 10 SDK
@@ -40,14 +37,35 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Create dedicated OAuth test database
         run: docker exec "${{ job.services.postgres.id }}" createdb --username krafter_test krafter_oauth_tests
-      # Existing NuGet policy: owner AditiKraft, repository Krafter, workflow main.yml.
+      - name: Validate the source and both generated applications
+        env:
+          VERSION: ${{ inputs.template_version }}
+        run: dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --template-version "$VERSION" --configuration Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-template
+          path: nupkg/AditiKraft.Krafter.Templates.${{ inputs.template_version }}.nupkg
+          if-no-files-found: error
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-template
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: NuGet login with trusted publishing
         id: nuget-login
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}
-      - name: Validate source and generated apps, then publish the exact version
-        run: dotnet run --project ./build/_build.csproj -- --target PublishTemplate --configuration Release
+      - name: Publish the validated package
         env:
-          TemplateVersion: ${{ inputs.template_version }}
-          NuGetPAT: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ inputs.template_version }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "AditiKraft.Krafter.Templates.$VERSION.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

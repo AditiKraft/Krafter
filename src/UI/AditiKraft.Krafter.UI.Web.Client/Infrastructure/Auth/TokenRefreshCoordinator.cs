@@ -1,6 +1,6 @@
 namespace AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
 
-public sealed class TokenRefreshCoordinator : IDisposable
+public sealed class TokenRefreshCoordinator(BrowserCredentialLock? browserLock = null) : IDisposable
 {
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
     private long _sessionVersion;
@@ -19,7 +19,10 @@ public sealed class TokenRefreshCoordinator : IDisposable
         await _tokenLock.WaitAsync(cancellationToken);
         try
         {
-            return await operation();
+            // SSR has no browser runtime. Its refresh cookies are scoped to the original session.
+            return browserLock is null
+                ? await operation()
+                : await browserLock.ExecuteAsync(operation, cancellationToken);
         }
         finally
         {

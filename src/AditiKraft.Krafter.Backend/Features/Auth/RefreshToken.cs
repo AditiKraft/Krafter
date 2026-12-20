@@ -1,6 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
@@ -14,7 +12,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth;
 
@@ -39,7 +36,7 @@ public sealed class RefreshToken
             cancellationToken.ThrowIfCancellationRequested();
             string token = request.Token;
             string refreshProof = request.RefreshToken;
-            ClaimsPrincipal? principal = GetPrincipalFromExpiredToken(token);
+            ClaimsPrincipal? principal = SessionTokenReader.Read(token, _jwtSettings);
             string? userId = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
             string? tenantId = tenant.Tenant.Id;
             if (string.IsNullOrEmpty(refreshProof) || string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(tenantId) ||
@@ -52,7 +49,7 @@ public sealed class RefreshToken
             {
                 // Revalidate the original credential against state reloaded under the same lock
                 // as MFA changes and login. A stale refresh must never inherit a newer version.
-                ClaimsPrincipal? userPrincipal = GetPrincipalFromExpiredToken(token);
+                ClaimsPrincipal? userPrincipal = SessionTokenReader.Read(token, _jwtSettings);
                 if (userPrincipal is null || !await sessions.ValidateAsync(userPrincipal, cancellationToken))
                 {
                     return Response<TokenResponse>.Unauthorized("Invalid token.");
@@ -68,7 +65,8 @@ public sealed class RefreshToken
                 UserRefreshToken? refreshToken = await applicationDbContext.UserRefreshTokens
                     .FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
 
-                if (refreshToken is null ||
+                string? sessionId = userPrincipal.FindFirstValue(AppClaimTypes.SessionId);
+                if (refreshToken is null || !refreshToken.BelongsToSession(sessionId) ||
                     refreshToken.RefreshToken != refreshProof ||
                     refreshToken.RefreshTokenExpiryTime <= DateTime.UtcNow)
                 {
@@ -80,42 +78,8 @@ public sealed class RefreshToken
                     userPrincipal.FindFirstValue(AppClaimTypes.AuthenticationMethod) ?? "pwd",
                     mfaVerified: userPrincipal.FindFirstValue(AppClaimTypes.Mfa) == "true", cancellationToken: cancellationToken,
                     googleVerifiedEmail: userPrincipal.FindFirstValue(AppClaimTypes.GoogleVerifiedEmail),
-                    sessionId: userPrincipal.FindFirstValue(AppClaimTypes.SessionId)));
+                    sessionId: sessionId));
             }, cancellationToken);
-        }
-
-        private ClaimsPrincipal? GetPrincipalFromExpiredToken(string token)
-        {
-            var tokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Key)),
-                ValidateIssuer = false,
-                ValidateAudience = false,
-                ValidateLifetime = false,
-                ClockSkew = TimeSpan.Zero
-            };
-
-            var tokenHandler = new JwtSecurityTokenHandler { MapInboundClaims = false };
-            ClaimsPrincipal principal;
-            SecurityToken securityToken;
-            try
-            {
-                principal = tokenHandler.ValidateToken(token, tokenValidationParameters, out securityToken);
-            }
-            catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
-            {
-                return null;
-            }
-
-            if (securityToken is not JwtSecurityToken jwtSecurityToken ||
-                !jwtSecurityToken.Header.Alg.Equals(SecurityAlgorithms.HmacSha256,
-                    StringComparison.InvariantCultureIgnoreCase))
-            {
-                return null;
-            }
-
-            return principal;
         }
     }
 

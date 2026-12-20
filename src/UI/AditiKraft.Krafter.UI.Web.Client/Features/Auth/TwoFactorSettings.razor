@@ -47,7 +47,7 @@
         <p>Setup key: <code>@setup.SharedKey</code></p>
         <RadzenTemplateForm Data="@confirmation" Submit="@((TwoFactorRequest request) => ConfirmSetupAsync(request))">
             <RadzenLabel Text="Six-digit authenticator code" Component="EnrollmentCode" />
-            <RadzenTextBox Name="EnrollmentCode" @bind-Value="confirmation.Code" autocomplete="one-time-code" Style="width:100%" />
+            <RadzenTextBox Name="EnrollmentCode" @bind-Value="confirmation.Code" Disabled="busy" autocomplete="one-time-code" Style="width:100%" />
             <RadzenButton ButtonType="ButtonType.Submit" Text="Verify and enable" IsBusy="busy" class="rz-mt-3" />
             <RadzenButton Text="Cancel setup" Click="@CancelSetupAsync" Disabled="busy" ButtonStyle="ButtonStyle.Light" />
         </RadzenTemplateForm>
@@ -59,7 +59,14 @@
     }
     else if (status is null)
     {
-        <p>@(string.IsNullOrEmpty(error) ? "Loading account security…" : "Account security is unavailable. Reload this page to try again.")</p>
+        @if (error is null)
+        {
+            <p>Loading account security…</p>
+        }
+        else
+        {
+            <RadzenButton Text="Retry loading account security" Click="@RetryStatusAsync" IsBusy="busy" />
+        }
     }
     else
     {
@@ -67,10 +74,25 @@
         @if (status.IsEnabled)
         {
             <p>Recovery codes remaining: @status.RecoveryCodesRemaining</p>
-            <p>Verify an unused authenticator code or a recovery code before changing these settings. If you just used a code, wait for the next code.</p>
+            @if (status.RecoveryReplacementExpiresAt is { } deadline)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
+                    You signed in with your last recovery code. To replace a lost authenticator, select <strong>Use a recovery code</strong>,
+                    enter that same code and choose <strong>Replace authenticator</strong> by @deadline.ToLocalTime().ToString("T") (your local time).
+                    You can start this setup once. Have your new authenticator ready before you begin.
+                </RadzenAlert>
+            }
+            else if (status.RecoveryCodesRemaining == 0)
+            {
+                <p>Use your authenticator to generate new recovery codes. If you lost it, contact support for account recovery.</p>
+            }
+            else
+            {
+                <p>Verify an unused authenticator code or a recovery code before changing these settings. If you just used a code, wait for the next code.</p>
+            }
             <RadzenLabel Text="Authenticator or recovery code" Component="ManagementCode" />
-            <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" autocomplete="one-time-code" Style="width:100%" />
-            <div class="rz-my-3"><RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery" /><RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" /></div>
+            <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" Disabled="busy" autocomplete="one-time-code" Style="width:100%" />
+            <div class="rz-my-3"><RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery" Disabled="@(busy || (status.RecoveryCodesRemaining == 0 && status.RecoveryReplacementExpiresAt is null))" /><RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" /></div>
             @if (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 1)
             {
                 <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
@@ -78,8 +100,8 @@
                 </RadzenAlert>
             }
             <RadzenButton Text="Replace authenticator" Click="@BeginSetupAsync" IsBusy="busy" />
-            <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="busy" class="rz-m-2" />
-            <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="busy" ButtonStyle="ButtonStyle.Danger" />
+            <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="@(busy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" class="rz-m-2" />
+            <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="@(busy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" ButtonStyle="ButtonStyle.Danger" />
         }
         else
         {
@@ -87,7 +109,7 @@
             @if (status.HasPassword)
             {
                 <RadzenLabel Text="Current password" Component="EnrollmentPassword" />
-                <RadzenPassword Name="EnrollmentPassword" @bind-Value="proof.Password" autocomplete="current-password" Style="width:100%" />
+                <RadzenPassword Name="EnrollmentPassword" @bind-Value="proof.Password" Disabled="busy" autocomplete="current-password" Style="width:100%" />
             }
             else
             {
@@ -97,7 +119,7 @@
                 {
                     <p role="status">Enter the eight-digit code sent to your verified email. It expires at @enrollmentEmailExpiresAt.ToLocalTime().ToString("T") (your local time).</p>
                     <RadzenLabel Text="Email verification code" Component="EnrollmentEmailCode" />
-                    <RadzenTextBox Name="EnrollmentEmailCode" @bind-Value="proof.Code" autocomplete="one-time-code" inputmode="numeric" Style="width:100%" />
+                    <RadzenTextBox Name="EnrollmentEmailCode" @bind-Value="proof.Code" Disabled="busy" autocomplete="one-time-code" inputmode="numeric" Style="width:100%" />
                 }
             }
             <RadzenButton Text="Set up authenticator" Click="@BeginSetupAsync" IsBusy="busy" Disabled="@(!status.HasPassword && proof.EnrollmentEmailId is null)" class="rz-mt-3" />
@@ -159,6 +181,20 @@
         }
     }
 
+    private async Task RetryStatusAsync()
+    {
+        if (busy || status is not null || error is null) return;
+        busy = true;
+        try
+        {
+            await LoadStatusAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
     private async Task SendEnrollmentEmailAsync()
     {
         if (busy) return;
@@ -189,9 +225,23 @@
         }
     }
 
+    private bool HasManagementProof()
+    {
+        if (status is null) return false;
+        error = status switch
+        {
+            { IsEnabled: true } when string.IsNullOrWhiteSpace(proof.Code) => "Enter your authenticator or recovery code.",
+            { IsEnabled: false, HasPassword: true } when string.IsNullOrWhiteSpace(proof.Password) => "Enter your current password.",
+            { IsEnabled: false, HasPassword: false } when proof.EnrollmentEmailId is null || string.IsNullOrWhiteSpace(proof.Code) =>
+                "Request a verification code and enter the code from your email.",
+            _ => null
+        };
+        return error is null;
+    }
+
     private async Task BeginSetupAsync()
     {
-        if (busy)
+        if (busy || !HasManagementProof())
         {
             return;
         }
@@ -226,6 +276,11 @@
     {
         if (busy)
         {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(confirmation.Code))
+        {
+            error = "Enter your six-digit authenticator code.";
             return;
         }
         busy = true;
@@ -263,7 +318,7 @@
 
     private async Task RegenerateCodesAsync()
     {
-        if (busy)
+        if (busy || !HasManagementProof())
         {
             return;
         }
@@ -301,7 +356,7 @@
 
     private async Task DisableAsync()
     {
-        if (busy)
+        if (busy || !HasManagementProof())
         {
             return;
         }

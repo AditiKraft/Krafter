@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using Microsoft.IdentityModel.Tokens;
 
@@ -15,8 +16,16 @@ public sealed class AuthTokenService(
 
     // Rejection belongs to this tab's checked credential. Cookies and local storage are shared by all tabs.
     private string? rejectedToken;
+    private (string Token, string? RefreshToken)? rejectedRefresh;
     internal bool IsRejected(string? token) => token is not null && token == rejectedToken;
     internal event Action? CurrentSessionRejected;
+
+    // Automatic logout reacquires the browser lock. A queued sign-in in a different tab
+    // changes the stored pair without incrementing this tab's SessionVersion.
+    internal async Task<bool> IsRejectedRefreshCurrentAsync() =>
+        rejectedRefresh is { } rejected &&
+        await storage.GetCachedAuthTokenAsync() == rejected.Token &&
+        await storage.GetCachedRefreshTokenAsync() == rejected.RefreshToken;
 
     public static bool NeedsRefresh(string? token)
     {
@@ -36,6 +45,21 @@ public sealed class AuthTokenService(
         }
     }
 
+    // Used only to correlate credentials. Authentication still requires JWT validation.
+    public static Guid? GetSessionId(string token)
+    {
+        try
+        {
+            var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+            string? value = jwt.Claims.FirstOrDefault(c => c.Type == AppClaimTypes.SessionId)?.Value;
+            return Guid.TryParseExact(value, "N", out Guid sessionId) ? sessionId : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or SecurityTokenException)
+        {
+            return null;
+        }
+    }
+
     public async Task<bool> RefreshAsync(CancellationToken cancellationToken = default) =>
         await RefreshStatusAsync(cancellationToken) == CurrentSessionStatus.Valid;
 
@@ -49,6 +73,7 @@ public sealed class AuthTokenService(
             // Read again after waiting: another caller may have saved a refreshed token.
             string? token = await storage.GetCachedAuthTokenAsync().AsTask().WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            rejectedRefresh = null;
             if (!NeedsRefresh(token))
             {
                 return CurrentSessionStatus.Valid;
@@ -58,6 +83,7 @@ public sealed class AuthTokenService(
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(refreshToken))
             {
+                if (!string.IsNullOrWhiteSpace(token)) rejectedRefresh = (token, refreshToken);
                 return CurrentSessionStatus.Rejected;
             }
 
@@ -69,7 +95,23 @@ public sealed class AuthTokenService(
             Response<TokenResponse> response = await apiService.RefreshTokenAsync(request, exchangeCancellation)
                 .WaitAsync(exchangeCancellation);
             exchangeCancellation.ThrowIfCancellationRequested();
-            if (response is { IsError: true, StatusCode: 401 }) return CurrentSessionStatus.Rejected;
+            // Also defend against older tabs that do not yet participate in the Web Lock.
+            if (await storage.GetCachedAuthTokenAsync().AsTask().WaitAsync(exchangeCancellation) != token ||
+                await storage.GetCachedRefreshTokenAsync().AsTask().WaitAsync(exchangeCancellation) != refreshToken)
+            {
+                return CurrentSessionStatus.Superseded;
+            }
+            exchangeCancellation.ThrowIfCancellationRequested();
+            if (response is { IsError: true, StatusCode: 401 })
+            {
+                rejectedRefresh = (token, refreshToken);
+                return CurrentSessionStatus.Rejected;
+            }
+            if (response is { IsError: false, Data.Token: { } replacement } &&
+                GetSessionId(replacement) != GetSessionId(token))
+            {
+                return CurrentSessionStatus.Superseded;
+            }
             return await SaveTokensAsync(response) ? CurrentSessionStatus.Valid : CurrentSessionStatus.Unavailable;
         }, cancellationToken);
 

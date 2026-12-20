@@ -40,7 +40,9 @@ public partial class CreateOrUpdateUser(
         canViewRoles = (await authorization.AuthorizeAsync(state.User,
             UiPermissionPolicy.NameFor(PermissionAction.View, PermissionResource.UserRoles))).Succeeded;
         canUpdateRoles = canViewRoles && (await authorization.AuthorizeAsync(state.User,
-            UiPermissionPolicy.NameFor(PermissionAction.Update, PermissionResource.UserRoles))).Succeeded;
+            UiPermissionPolicy.NameFor(PermissionAction.Update, PermissionResource.UserRoles))).Succeeded &&
+            (await authorization.AuthorizeAsync(state.User,
+                UiPermissionPolicy.NameFor(PermissionAction.View, PermissionResource.Roles))).Succeeded;
         if (IsDisposed) return;
 
         permissionsChecked = true;

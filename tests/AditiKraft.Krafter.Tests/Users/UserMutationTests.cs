@@ -27,8 +27,7 @@ public sealed class UserMutationTests
         context.Db.ChangeTracker.Clear();
         var user = await context.Db.Users.SingleAsync();
         Assert.Equal("new@example.com", user.UserName);
-        Assert.True(await context.Users.CheckPasswordAsync(user,
-            ExtractPassword(Assert.Single(context.Jobs.Emails).HtmlMessage)));
+        Assert.Contains("/account/reset-password?Token=", Assert.Single(context.Jobs.Emails).HtmlMessage);
         var assignment = await context.Db.UserRoles.SingleAsync();
         Assert.Equal(user.Id, assignment.UserId);
         Assert.Equal(basic.Id, assignment.RoleId);
@@ -303,6 +302,8 @@ public sealed class UserMutationTests
         context.Db.UserRoles.Add(new ApplicationUserRole { UserId = target.Id, RoleId = role.Id });
         await context.Db.SaveChangesAsync();
         context.SignIn(actor);
+        string? securityStamp = target.SecurityStamp;
+        int version = target.AuthenticationVersion;
 
         var result = await context.Mutations.UpdateAsync(target.Id, new CreateUserRequest
         { FirstName = "Changed", LastName = target.LastName!, Email = email, Roles = [role.Id] }, CancellationToken.None);
@@ -313,6 +314,8 @@ public sealed class UserMutationTests
         Assert.Equal(email, target.Email);
         Assert.Equal("OPERATOR@EXAMPLE.COM", target.NormalizedEmail);
         Assert.Equal("OPERATOR@EXAMPLE.COM", target.NormalizedUserName);
+        Assert.Equal(securityStamp, target.SecurityStamp);
+        Assert.Equal(version, target.AuthenticationVersion);
         Assert.Equal("Changed", target.FirstName);
         Assert.Equal(role.Id, (await context.Db.UserRoles.SingleAsync()).RoleId);
         Assert.Empty(context.Jobs.Emails);
@@ -348,12 +351,5 @@ public sealed class UserMutationTests
             Assert.Equal(2, await context.Db.UserRoles.CountAsync(link => link.UserId == created.Id));
         }
         Assert.Equal(mayChangeRoles ? 1 : 0, context.Jobs.Emails.Count);
-    }
-
-    private static string ExtractPassword(string htmlMessage)
-    {
-        const string start = "Your password is:<br/>";
-        int offset = htmlMessage.IndexOf(start, StringComparison.Ordinal) + start.Length;
-        return System.Net.WebUtility.HtmlDecode(htmlMessage[offset..htmlMessage.IndexOf("<br/>", offset, StringComparison.Ordinal)]);
     }
 }

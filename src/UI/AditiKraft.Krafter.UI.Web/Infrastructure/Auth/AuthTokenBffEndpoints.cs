@@ -52,7 +52,16 @@ public static class AuthTokenBffEndpoints
                 return Results.Json(Response.Forbidden("Invalid request origin."), statusCode: StatusCodes.Status403Forbidden);
             }
 
-            await api.LogoutAsync(cancellationToken);
+            context.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                await api.LogoutAsync(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                ex is Refit.ApiException or HttpRequestException or OperationCanceledException or Polly.ExecutionRejectedException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
             return Results.Ok();
         });
     }

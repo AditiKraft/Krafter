@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace AditiKraft.Krafter.Backend.Features.Tenants.Common;
 
 public class Tenant
@@ -12,6 +14,7 @@ public class Tenant
     public DateTime CreatedOn { get; set; }
 
     public string? DeleteReason { get; set; }
+    [ConcurrencyCheck]
     public bool IsDeleted { get; set; }
 
     public string? CreatedById { get; set; }

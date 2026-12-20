@@ -70,6 +70,7 @@ public static class AuthenticationRegistration
             })
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
+        services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromHours(1));
         services.Configure<SecuritySettings>(config.GetSection(nameof(SecuritySettings)));
         services.AddScoped<RolePermissionService>();
         IHttpClientBuilder googleClient = services.AddHttpClient<ExternalAuth.GoogleAuthClient>(client =>

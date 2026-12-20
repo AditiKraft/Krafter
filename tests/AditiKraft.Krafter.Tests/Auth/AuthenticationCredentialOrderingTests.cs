@@ -24,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 using Refit;
 using AuthenticationService = AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth.AuthenticationService;
 
@@ -32,6 +33,72 @@ namespace AditiKraft.Krafter.Tests.Auth;
 public sealed class AuthenticationCredentialOrderingTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherTabsLoginOrLogoutWaitsForSuccessfulRefreshAndOwnsFinalCredentials(bool logout)
+    {
+        await using var session = await BrowserSession.StartAsync();
+        using var origin = new SemaphoreSlim(1, 1);
+        using var first = new TokenRefreshCoordinator(new BrowserCredentialLock(new TabJavaScript(origin)));
+        using var second = new TokenRefreshCoordinator(new BrowserCredentialLock(new TabJavaScript(origin)));
+        var refreshing = new AuthTokenService(session.Api, session.Store, first);
+        var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, second),
+            second, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Observer);
+        session.Backend.HeldPath = "/api/tokens/refresh";
+        Task<bool> refresh = refreshing.RefreshAsync();
+        await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
+        Task<bool> change = logout ? otherTab.LogoutAsync("another tab") : otherTab.LoginAsync(new());
+        int earlyRequests = session.Api.LogoutCalls + session.Api.SignInCalls;
+        session.Backend.ReleaseHeldRequest.TrySetResult();
+
+        Assert.True(await refresh.WaitAsync(Timeout));
+        Assert.True(await change.WaitAsync(Timeout));
+        Assert.Equal(0, earlyRequests);
+        TokenResponse? expected = logout ? null : session.Backend.AccountB;
+        Assert.Equal(expected?.Token, session.Cookie(StorageConstants.Local.AuthToken));
+        Assert.Equal(expected?.RefreshToken, session.Cookie(StorageConstants.Local.RefreshToken));
+        Assert.Equal(expected?.Token, await session.Store.GetCachedAuthTokenAsync());
+        Assert.Equal(expected?.RefreshToken, await session.Store.GetCachedRefreshTokenAsync());
+    }
+
+    [Fact]
+    public async Task AutomaticCleanupRechecksTheRejectedPairAfterAnotherTabSignsIn()
+    {
+        await using var session = await BrowserSession.StartAsync();
+        long version = session.Tokens.SessionVersion;
+        session.Backend.RefreshResponse = Response<TokenResponse>.Unauthorized("Old credentials.");
+        Assert.False(await session.Tokens.RefreshAsync());
+        await SignInFromAnotherTabAsync(session);
+
+        Assert.False(await session.Authentication.LogoutAsync("expired session", version));
+        Assert.Equal(0, session.Api.LogoutCalls);
+        Assert.Equal(session.Backend.AccountB.Token, session.Cookie(StorageConstants.Local.AuthToken));
+        Assert.Equal(session.Backend.AccountB.Token, await session.Store.GetCachedAuthTokenAsync());
+        Assert.Null(session.Navigation.Target);
+    }
+
+    private sealed class TabJavaScript(SemaphoreSlim origin) : IJSRuntime, IJSObjectReference
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+            InvokeAsync<T>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellation, object?[]? args)
+        {
+            switch (identifier)
+            {
+                case "import": return (T)(object)this;
+                case "acquire": await origin.WaitAsync(cancellation); break;
+                case "release": origin.Release(); break;
+                default: throw new NotSupportedException(identifier);
+            }
+            return default!;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 
     [Theory]
     [InlineData("password", false)]

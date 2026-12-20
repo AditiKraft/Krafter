@@ -15,6 +15,35 @@ namespace AditiKraft.Krafter.Tests.Auth;
 public sealed class TwoFactorSessionTests
 {
     [Fact]
+    public async Task CredentialsFromSeparateSignInsCannotBeCombinedOrRevokeEachOther()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var first = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test", method: "google", googleVerifiedEmail: user.Email);
+        var second = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test");
+        var handler = RefreshHandler(scope);
+        var revoke = new RevokeSession.Handler(scope.Db, scope.Services.GetRequiredService<ITenantGetterService>(),
+            Options.Create(Settings()));
+
+        var mixed = await handler.RefreshTokenAsync(new() { Token = first.Token, RefreshToken = second.RefreshToken },
+            "test", CancellationToken.None);
+        Assert.Equal(401, mixed.StatusCode);
+        await revoke.RevokeAsync(first.Token, default);
+        var rotated = await handler.RefreshTokenAsync(new() { Token = second.Token, RefreshToken = second.RefreshToken },
+            "test", CancellationToken.None);
+        Assert.False(rotated.IsError);
+        Assert.Equal("pwd", MfaHarness.Principal(rotated.Data!).FindFirstValue(AppClaimTypes.AuthenticationMethod));
+
+        await revoke.RevokeAsync(second.Token, default);
+        await revoke.RevokeAsync(second.Token, default);
+        Assert.Empty(await scope.Db.UserRefreshTokens.ToListAsync());
+        var afterLogout = await handler.RefreshTokenAsync(new()
+            { Token = rotated.Data!.Token, RefreshToken = rotated.Data.RefreshToken }, "test", default);
+        Assert.Equal(401, afterLogout.StatusCode);
+    }
+
+    [Fact]
     public async Task RefreshRemainsBoundToTheSameUserAfterAnEmailChange()
     {
         using var harness = new MfaHarness();

@@ -129,7 +129,7 @@ public sealed class TwoFactorPostgresTests
             SELECT EXISTS (SELECT FROM pg_stat_activity
             WHERE application_name = @name AND wait_event_type = 'Lock' AND wait_event = 'advisory')
             """, observer);
-        command.Parameters.AddWithValue("name", connectionString.ApplicationName);
+        command.Parameters.AddWithValue("name", connectionString.ApplicationName ?? throw new InvalidOperationException("The test requires an application name."));
         while (!(bool)(await command.ExecuteScalarAsync(deadline.Token))!)
         {
             await Task.Delay(25, deadline.Token);

@@ -18,5 +18,7 @@ public sealed class TwoFactorManagementRequestValidator : AbstractValidator<TwoF
         RuleFor(x => x.Password).MaximumLength(PasswordLimits.MaximumLength);
         RuleFor(x => x.EnrollmentEmailId).MaximumLength(64);
         RuleFor(x => x.Code).MaximumLength(128);
+        RuleFor(x => x.Code).NotEmpty().WithMessage("Enter your password or verification code.")
+            .When(x => string.IsNullOrWhiteSpace(x.Password) || x.UseRecoveryCode || x.EnrollmentEmailId is not null);
     }
 }

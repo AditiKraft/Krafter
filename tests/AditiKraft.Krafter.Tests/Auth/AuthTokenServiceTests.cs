@@ -12,6 +12,41 @@ public sealed class AuthTokenServiceTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("replacement")]
+    [InlineData("rotated-proof")]
+    [InlineData("wrong-session-response")]
+    public async Task SuccessfulRefreshCannotCommitAfterItsSessionChanges(string change)
+    {
+        Guid sessionId = Guid.NewGuid();
+        TokenResponse original = TokenTestData.Create(expired: true, sessionId: sessionId);
+        var storage = new TokenStorage(original);
+        TokenResponse? expected = change switch
+        {
+            "logout" => null,
+            "replacement" => TokenTestData.Create(sessionId: Guid.NewGuid()),
+            "rotated-proof" => original with { RefreshToken = "new-proof" },
+            _ => original
+        };
+        var api = new AuthApi
+        {
+            Refresh = _ =>
+            {
+                // A tab running an older build can still change storage outside the Web Lock.
+                storage.Tokens = expected;
+                Guid responseId = change == "wrong-session-response" ? Guid.NewGuid() : sessionId;
+                return Task.FromResult(Response<TokenResponse>.Success(TokenTestData.Create(sessionId: responseId)));
+            }
+        };
+        using var coordinator = new TokenRefreshCoordinator();
+        var service = new AuthTokenService(api, storage, coordinator);
+
+        Assert.False(await service.RefreshAsync());
+        Assert.Equal(1, api.RefreshCount);
+        Assert.Same(expected, storage.Tokens);
+    }
+
     [Fact]
     public async Task ConcurrentRefreshWaitsForStorageAndUsesTheSavedToken()
     {

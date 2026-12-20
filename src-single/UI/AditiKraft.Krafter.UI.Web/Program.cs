@@ -57,7 +57,7 @@ app.UseBackendMiddleware(builder.Configuration);
 app.UseMiddleware<AuthCookieMiddleware>();
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.MapStaticAssets();
+app.MapStaticAssets().ShortCircuit();
 app.UseAntiforgery();
 
 // ── Backend API routes (in-process) ────────────────────────────────────────────

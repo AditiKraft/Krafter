@@ -25,7 +25,8 @@ builder.Services.AddRadzenComponents();
 builder.Services.AddBlazoredLocalStorage();
 builder.Services.AddScoped<IAuthStorageService, AuthStorageService>();
 builder.Services.AddScoped<IAuthApiService, ClientAuthApiService>();
-// Browser API handlers use separate DI scopes but share the same token storage.
+// API handlers share a coordinator within this tab. The Web Lock also covers other tabs.
+builder.Services.AddSingleton<BrowserCredentialLock>();
 builder.Services.AddSingleton<TokenRefreshCoordinator>();
 
 builder.Services.AddUIServices();

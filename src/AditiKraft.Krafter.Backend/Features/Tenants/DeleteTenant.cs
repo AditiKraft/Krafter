@@ -17,7 +17,7 @@ public sealed class DeleteTenant
     {
         public async Task<Response> DeleteAsync(string id)
         {
-            Tenant? tenant = await dbContext.Tenants.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
+            Tenant? tenant = await dbContext.Tenants.FirstOrDefaultAsync(c => c.Id == id);
             if (tenant is null)
             {
                 return Response.BadRequest(
@@ -31,8 +31,15 @@ public sealed class DeleteTenant
             }
 
             tenant.IsDeleted = true;
-            dbContext.Tenants.Update(tenant);
-            await dbContext.SaveChangesAsync();
+            try
+            {
+                await dbContext.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                dbContext.Entry(tenant).State = EntityState.Detached;
+                return Response.Conflict("The tenant has already been deleted.");
+            }
             return new Response();
         }
     }

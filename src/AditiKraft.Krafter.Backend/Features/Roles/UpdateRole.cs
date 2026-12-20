@@ -72,6 +72,8 @@ public sealed class UpdateRole
                 if (!result.Succeeded)
                 {
                     db.Entry(role).State = EntityState.Detached;
+                    if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+                        return Response.Conflict("The role changed. Reload it and try again.");
                     return IdentityConflict.IsDuplicate(result)
                         ? Response.Conflict(IdentityConflict.RoleMessage)
                         : Response.BadRequest("Update role failed: " + string.Join(" ", result.Errors.Select(error => error.Description)));

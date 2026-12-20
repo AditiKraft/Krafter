@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Roles.Common;
@@ -47,9 +48,10 @@ public sealed class TenantCreationTests
             options.UseInMemoryDatabase(databaseName);
         });
         services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase($"{databaseName}-identity"));
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddIdentityCore<ApplicationUser>()
             .AddRoles<ApplicationRole>()
-            .AddEntityFrameworkStores<ApplicationDbContext>();
+            .AddEntityFrameworkStores<ApplicationDbContext>().AddDefaultTokenProviders();
         services.AddScoped<DataSeedService>();
         services.AddSingleton<IJobService, NoExternalJobs>();
         await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
@@ -103,7 +105,7 @@ public sealed class TenantCreationTests
         var jobs = (NoExternalJobs)provider.GetRequiredService<IJobService>();
         SendEmailRequestInput welcome = Assert.Single(jobs.Emails);
         Assert.Equal(saved.AdminEmail, welcome.Email);
-        Assert.Contains("https://example.getkrafter.dev/login", welcome.HtmlMessage);
+        Assert.Contains("https://example.getkrafter.dev/account/reset-password?Token=", welcome.HtmlMessage);
 
         request.Name = "Updated tenant";
         var update = new UpdateTenant.Handler(db, provider, Urls, currentUser);

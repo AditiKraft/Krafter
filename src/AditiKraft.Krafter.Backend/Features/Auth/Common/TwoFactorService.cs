@@ -24,6 +24,7 @@ public sealed class TwoFactorService(
     SessionValidator sessions)
 {
     private const int MaxAttempts = 5;
+    private const string RecoverySetup = "recovery-setup";
     // Persisted login challenges encode primary verification time as ExpiresAt minus this fixed lifetime.
     private static readonly TimeSpan LoginChallengeLifetime = TimeSpan.FromMinutes(5);
     private DateTimeOffset Now => clock.GetUtcNow();
@@ -93,11 +94,13 @@ public sealed class TwoFactorService(
         {
             ApplicationUser? user = await users.FindByIdAsync(found.Id);
             // The login address may have changed while this request waited for the account lock.
-            if (user is null || user.NormalizedEmail != users.NormalizeEmail(email) || !await EligibleAsync(user, cancellationToken))
+            if (user is null || user.NormalizedEmail != users.NormalizeEmail(email) || !await EligibleAsync(user, cancellationToken) ||
+                !await users.HasPasswordAsync(user))
             {
                 return Response<LoginResponse>.Unauthorized("Invalid email or password. If the problem persists, try again later.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (!await users.CheckPasswordAsync(user, request.Password))
             {
                 await UpdateFailureCountAsync(user, cancellationToken);
@@ -180,6 +183,8 @@ public sealed class TwoFactorService(
                 return Response<TokenResponse>.Unauthorized("Invalid or expired verification request.");
             }
 
+            bool lastRecoveryCode = request.UseRecoveryCode &&
+                await db.TwoFactorRecoveryCodes.CountAsync(x => x.UserId == user.Id, cancellationToken) == 1;
             if (!await ConsumeFactorAsync(user, request.Code, request.UseRecoveryCode, cancellationToken))
             {
                 if (await RecordChallengeFailureAsync(user, challenge, cancellationToken))
@@ -196,9 +201,19 @@ public sealed class TwoFactorService(
                 return Response<TokenResponse>.Unauthorized("Unable to sign in. Please try again.");
             }
 
+            string? sessionId = null;
+            if (lastRecoveryCode)
+            {
+                // A final recovery login can authorize one replacement in this exact session.
+                // Keep the spent code unavailable to login and every other management operation.
+                sessionId = Guid.NewGuid().ToString("N");
+                var continuation = NewChallenge(user, RecoverySetup, Now.AddMinutes(5), sessionId).Challenge;
+                continuation.ProtectedKey = Hash(Normalize(request.Code).ToUpperInvariant());
+            }
+
             long authenticatedAt = (challenge.ExpiresAt - LoginChallengeLifetime).ToUnixTimeSeconds();
             return Response<TokenResponse>.Success(await tokens.GenerateTokensAndUpdateUser(user, ip,
-                authenticatedAt, challenge.PrimaryMethod ?? "pwd", mfaVerified: true, cancellationToken: cancellationToken));
+                authenticatedAt, challenge.PrimaryMethod ?? "pwd", mfaVerified: true, cancellationToken: cancellationToken, sessionId: sessionId));
         }, cancellationToken, Response<TokenResponse>.CustomError);
     }
 
@@ -216,7 +231,8 @@ public sealed class TwoFactorService(
         return challenge.IsDeleted;
     }
 
-    public async Task<Response<TwoFactorStatusResponse>> StatusAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<Response<TwoFactorStatusResponse>> StatusAsync(string userId, ClaimsPrincipal? principal = null,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ApplicationUser? user = await users.FindByIdAsync(userId);
@@ -226,8 +242,13 @@ public sealed class TwoFactorService(
             return Response<TwoFactorStatusResponse>.Unauthorized("Unable to load account.");
         }
 
-        return Response<TwoFactorStatusResponse>.Success(new(user.TwoFactorEnabled,
-            await db.TwoFactorRecoveryCodes.CountAsync(x => x.UserId == userId, cancellationToken), await users.HasPasswordAsync(user)));
+        int remaining = await db.TwoFactorRecoveryCodes.CountAsync(x => x.UserId == userId, cancellationToken);
+        TwoFactorChallenge? continuation = user.TwoFactorEnabled && remaining == 0 && principal is not null
+            ? await RecoverySetupAsync(user, principal, cancellationToken) : null;
+        return Response<TwoFactorStatusResponse>.Success(new(user.TwoFactorEnabled, remaining, await users.HasPasswordAsync(user))
+        {
+            RecoveryReplacementExpiresAt = continuation?.ExpiresAt
+        });
     }
 
     internal sealed record EnrollmentEmail(TwoFactorChallengeResponse Challenge, string Address, string Code);
@@ -298,7 +319,8 @@ public sealed class TwoFactorService(
     private async Task<bool> ConsumeEnrollmentEmailAsync(ApplicationUser user, TwoFactorManagementRequest request,
         ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
-        if (!TryGetGoogleEnrollmentDeadline(user, principal, out _) || request.EnrollmentEmailId is not { Length: 64 } id || !id.All(char.IsAsciiHexDigit))
+        if (string.IsNullOrWhiteSpace(request.Code) || !TryGetGoogleEnrollmentDeadline(user, principal, out _) ||
+            request.EnrollmentEmailId is not { Length: 64 } id || !id.All(char.IsAsciiHexDigit))
         {
             return false;
         }
@@ -307,7 +329,7 @@ public sealed class TwoFactorService(
         if (challenge?.ProtectedKey is null) return false;
 
         bool accepted = CryptographicOperations.FixedTimeEquals(Convert.FromHexString(challenge.ProtectedKey),
-            EnrollmentEmailDigest(id, user, principal, request.Code?.Trim() ?? string.Empty));
+            EnrollmentEmailDigest(id, user, principal, request.Code.Trim()));
         if (!accepted)
         {
             challenge.Attempts++;
@@ -335,7 +357,7 @@ public sealed class TwoFactorService(
         ApplicationUser? user = await users.FindByIdAsync(userId);
         cancellationToken.ThrowIfCancellationRequested();
         if (user is null || !await ValidateManagementSessionAsync(user, principal, cancellationToken) ||
-            !await ManagementProofAsync(user, request, principal, cancellationToken))
+            !await ManagementProofAsync(user, request, principal, cancellationToken, allowRecoverySetup: true))
         {
             return Response<TwoFactorSetupResponse>.Unauthorized("Verify your password or enrolled factor. For a Google-only account, sign in again and enter the emailed code within five minutes.");
         }
@@ -393,6 +415,11 @@ public sealed class TwoFactorService(
         if (!protectionOptions.Value.EnrollmentAllowed)
         {
             return Response<RecoveryCodesResponse>.CustomError("Authenticator setup is unavailable until secure key storage is configured.", 503);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Code))
+        {
+            return Response<RecoveryCodesResponse>.BadRequest("Enter your authenticator code.");
         }
 
         string secret = Protector(userId).Unprotect(challenge.ProtectedKey);
@@ -474,12 +501,38 @@ public sealed class TwoFactorService(
             await sessions.ValidateAsync(principal, cancellationToken);
     }
 
-    private async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal, CancellationToken cancellationToken)
+    private async Task<TwoFactorChallenge?> RecoverySetupAsync(ApplicationUser user, ClaimsPrincipal principal, CancellationToken cancellationToken)
+    {
+        string? sessionId = principal.FindFirstValue(AppClaimTypes.SessionId);
+        if (string.IsNullOrEmpty(sessionId)) return null;
+        var continuation = await ValidChallengeAsync(Hash(sessionId), user, RecoverySetup, cancellationToken);
+        if (continuation is null) return null;
+
+        // Sign-out and another completed sign-in retire this session's refresh credential.
+        UserRefreshToken? refresh = await db.UserRefreshTokens.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
+        return refresh is not null && refresh.BelongsToSession(sessionId) && refresh.RefreshTokenExpiryTime > Now.UtcDateTime
+            ? continuation : null;
+    }
+
+    private async Task<bool> ManagementProofAsync(ApplicationUser user, TwoFactorManagementRequest request, ClaimsPrincipal principal,
+        CancellationToken cancellationToken, bool allowRecoverySetup = false)
     {
         if (user.TwoFactorEnabled)
         {
+            if (string.IsNullOrWhiteSpace(request.Code)) return false;
             if (await ConsumeFactorAsync(user, request.Code, request.UseRecoveryCode, cancellationToken))
             {
+                return true;
+            }
+
+            if (allowRecoverySetup && request.UseRecoveryCode &&
+                await RecoverySetupAsync(user, principal, cancellationToken) is { ProtectedKey: { } digest } continuation &&
+                CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
+                    Convert.FromHexString(Hash(Normalize(request.Code).ToUpperInvariant()))))
+            {
+                continuation.IsDeleted = true;
+                continuation.ProtectedKey = null;
                 return true;
             }
 
@@ -488,7 +541,8 @@ public sealed class TwoFactorService(
         }
         if (await users.HasPasswordAsync(user))
         {
-            if (!string.IsNullOrEmpty(request.Password) && await users.CheckPasswordAsync(user, request.Password))
+            if (string.IsNullOrWhiteSpace(request.Password)) return false;
+            if (await users.CheckPasswordAsync(user, request.Password))
             {
                 return true;
             }
@@ -551,9 +605,10 @@ public sealed class TwoFactorService(
             x.Purpose == purpose && x.AuthenticationVersion == user.AuthenticationVersion && x.Attempts < MaxAttempts && x.ExpiresAt > Now, cancellationToken);
     }
 
-    private (string Id, TwoFactorChallenge Challenge) NewChallenge(ApplicationUser user, string purpose, DateTimeOffset expiresAt)
+    private (string Id, TwoFactorChallenge Challenge) NewChallenge(ApplicationUser user, string purpose, DateTimeOffset expiresAt,
+        string? id = null)
     {
-        string id = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        id ??= Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var challenge = new TwoFactorChallenge
         {
             Id = Hash(id),

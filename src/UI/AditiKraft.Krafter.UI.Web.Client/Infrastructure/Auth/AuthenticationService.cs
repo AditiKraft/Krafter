@@ -32,6 +32,11 @@ public class AuthenticationService(
             if (expectedSessionVersion is null) ErrorMessage = null;
             try
             {
+                if (expectedSessionVersion is not null &&
+                    (!await tokenService.IsRejectedRefreshCurrentAsync() || !CanClearSession(expectedSessionVersion)))
+                {
+                    return false;
+                }
                 // Finish in-flight refresh/current-token writes before clearing cookies and storage.
                 // A failed BFF call must leave the current UI session available for a retry.
                 await apiService.LogoutAsync(CancellationToken.None);

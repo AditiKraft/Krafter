@@ -124,6 +124,10 @@ public sealed class UpdateTenant
                 await dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Response.Conflict("The tenant was deleted while the update was being saved.");
+            }
             catch (DbUpdateException exception) when (exception.InnerException is PostgresException
                    { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: TenantDbContext.TenantIdentifierIndexName })
             {

@@ -14,11 +14,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
         }
 
         HttpContext context = httpContextAccessor.HttpContext;
-        context.Response.Cookies.Delete(StorageConstants.Local.AuthToken);
-        context.Response.Cookies.Delete(StorageConstants.Local.RefreshToken);
-        context.Response.Cookies.Delete(StorageConstants.Local.Permissions);
-        context.Response.Cookies.Delete(StorageConstants.Local.AuthTokenExpiryDate);
-        context.Response.Cookies.Delete(StorageConstants.Local.RefreshTokenExpiryDate);
+        AuthSessionCookies.Clear(context);
 
         // The request cookies still contain the old credentials after response-cookie deletion.
         context.Items[StorageConstants.Local.AuthToken] = null;
@@ -52,7 +48,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
             return await ValueTask.FromResult<string?>(null);
         }
 
-        string? token = httpContextAccessor.HttpContext.Request.Cookies[StorageConstants.Local.AuthToken];
+        string? token = AuthSessionCookies.Read(httpContextAccessor.HttpContext.Request, StorageConstants.Local.AuthToken);
         if (string.IsNullOrEmpty(token))
         {
             return await ValueTask.FromResult<string?>(null);
@@ -74,7 +70,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
             return await ValueTask.FromResult<string?>(null);
         }
 
-        string? token = httpContextAccessor.HttpContext.Request.Cookies[StorageConstants.Local.RefreshToken];
+        string? token = AuthSessionCookies.Read(httpContextAccessor.HttpContext.Request, StorageConstants.Local.RefreshToken);
         if (string.IsNullOrEmpty(token))
         {
             return await ValueTask.FromResult<string?>(null);
@@ -154,40 +150,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
 
         if (!httpContext.Response.HasStarted)
         {
-            httpContextAccessor.HttpContext.Response.Cookies.Append(StorageConstants.Local.AuthToken, tokenResponse.Token,
-                new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.Strict,
-                    Expires =
-                        tokenResponse
-                            .RefreshTokenExpiryTime // So that even when the token expires, it will get a new token based on the refresh token and the cookie will always pass
-                });
-
-            httpContextAccessor.HttpContext.Response.Cookies.Append(StorageConstants.Local.RefreshToken,
-                tokenResponse.RefreshToken,
-                new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.Strict,
-                    Expires = tokenResponse.RefreshTokenExpiryTime
-                });
-
-            if (tokenResponse.TokenExpiryTime is { } tokenExpiryTime)
-            {
-                httpContextAccessor.HttpContext.Response.Cookies.Append(StorageConstants.Local.AuthTokenExpiryDate,
-                    tokenExpiryTime.Ticks.ToString(),
-                    new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict });
-            }
-
-            if (tokenResponse.RefreshTokenExpiryTime is { } refreshTokenExpiry)
-            {
-                httpContextAccessor.HttpContext.Response.Cookies.Append(StorageConstants.Local.RefreshTokenExpiryDate,
-                    refreshTokenExpiry.Ticks.ToString(),
-                    new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict });
-            }
+            AuthSessionCookies.Write(httpContext, tokenResponse);
         }
 
         string? userId = ExtractUserIdFromToken(tokenResponse.Token);
@@ -220,7 +183,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
         }
 
         string? authTokenExpiryDateString =
-            httpContextAccessor.HttpContext.Request.Cookies[StorageConstants.Local.AuthTokenExpiryDate];
+            AuthSessionCookies.Read(httpContextAccessor.HttpContext.Request, StorageConstants.Local.AuthTokenExpiryDate);
 
         if (long.TryParse(authTokenExpiryDateString, out long ticks) &&
             ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks)
@@ -250,7 +213,7 @@ public class AuthStorageServiceServer(IHttpContextAccessor httpContextAccessor, 
         }
 
         string? refreshTokenExpiryDateString =
-            httpContextAccessor.HttpContext.Request.Cookies[StorageConstants.Local.RefreshTokenExpiryDate];
+            AuthSessionCookies.Read(httpContextAccessor.HttpContext.Request, StorageConstants.Local.RefreshTokenExpiryDate);
 
         if (long.TryParse(refreshTokenExpiryDateString, out long ticks) &&
             ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks)

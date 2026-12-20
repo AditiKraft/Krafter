@@ -33,8 +33,7 @@ public class ServerAuthApiService(
         {
             // Handler scopes and HTTP requests share the result only for this exact token pair.
             // Hash credentials to keep them out of cache keys; never write tokens to the distributed cache.
-            string key = "auth-refresh:" + Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Token}\0{request.RefreshToken}")));
+            string key = RefreshCacheKey(request.Token, request.RefreshToken);
             return await cache.GetOrCreateAsync(key, async cancel =>
             {
                 Response<TokenResponse> response = await authApi.RefreshTokenAsync(request, cancel);
@@ -126,7 +125,20 @@ public class ServerAuthApiService(
         }
     }
 
-    public Task LogoutAsync(CancellationToken cancellation) => localStorage.ClearCacheAsync();
+    public async Task LogoutAsync(CancellationToken cancellation)
+    {
+        string? token = await localStorage.GetCachedAuthTokenAsync();
+        if (!string.IsNullOrWhiteSpace(token) && AuthTokenService.GetSessionId(token).HasValue)
+        {
+            await authApi.RevokeSessionAsync(new RevokeSessionRequest { Token = token }, cancellation);
+            string? refresh = await localStorage.GetCachedRefreshTokenAsync();
+            if (!string.IsNullOrWhiteSpace(refresh)) await cache.RemoveAsync(RefreshCacheKey(token, refresh), cancellation);
+        }
+        await localStorage.ClearCacheAsync();
+    }
+
+    private static string RefreshCacheKey(string token, string refreshToken) =>
+        "auth-refresh:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{token}\0{refreshToken}")));
 
     private sealed class RefreshRejectedException(Response<TokenResponse> response) : Exception
     {

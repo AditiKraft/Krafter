@@ -35,4 +35,9 @@ jobs:
       - name: Check operator recovery with psql
         run: python3 tests/operations/verify-operator-recovery.py docker exec -i "${{ job.services.postgres.id }}" psql -U krafter_test -d krafter_mfa_tests
       - name: Restore, build and test
-        run: dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
+        run: |
+          if [ -f build/UpstreamRelease.cs ]; then
+            dotnet run --project ./build/_build.csproj -- --target ValidateTemplates --template-version "1.0.0-ci.$GITHUB_RUN_ID" --configuration Release
+          else
+            dotnet run --project ./build/_build.csproj -- --target Validate --configuration Release
+          fi

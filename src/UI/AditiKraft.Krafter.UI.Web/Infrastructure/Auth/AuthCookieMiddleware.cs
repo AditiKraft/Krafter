@@ -101,4 +101,7 @@ public class AuthCookieMiddleware(RequestDelegate next)
 
         return AuthPaths.Contains(request.Path.Value ?? string.Empty);
     }
+
+    internal static bool IsSignIn(HttpRequest request) => IsAuthTokenEndpoint(request) &&
+        !request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}", StringComparison.OrdinalIgnoreCase);
 }

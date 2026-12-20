@@ -47,7 +47,15 @@ public sealed class DeleteRole
                 krafterRoleClaim.IsDeleted = true;
             }
 
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                return Response.Conflict("The role changed. Reload it and try again.");
+            }
             return new Response();
         }
     }

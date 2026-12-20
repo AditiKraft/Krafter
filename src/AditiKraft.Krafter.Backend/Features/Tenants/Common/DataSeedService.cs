@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AditiKraft.Krafter.Backend.Common;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Roles.Common;
@@ -111,21 +110,7 @@ public sealed class DataSeedService(
 
         if (!isRoot)
         {
-            string loginUrl = $"{tenant.TenantLink}/login";
-            HtmlEncoder html = HtmlEncoder.Default;
-            welcome = new SendEmailRequestInput
-            {
-                Email = owner.Email!,
-                Subject = "Welcome to Krafter",
-                HtmlMessage = $"Dear {html.Encode(owner.FirstName ?? string.Empty)} {html.Encode(owner.LastName ?? string.Empty)} ({html.Encode(owner.Email ?? string.Empty)}),<br><br>" +
-                              "Your Krafter account has been successfully created. Here are your login details:<br><br>" +
-                              $"Username: {html.Encode(owner.Email ?? string.Empty)}<br>" +
-                              $"Password: {html.Encode(password)}<br><br>" +
-                              $"Please <a href='{html.Encode(loginUrl)}'>click here</a> to log in.<br><br>" +
-                              "We recommend changing your password after your first login for security reasons.<br><br>" +
-                              "Best Regards,<br>" +
-                              "The Krafter Team"
-            };
+            welcome = await AccountInvitation.CreateAsync(userManager, owner, tenant);
         }
 
         return welcome;
