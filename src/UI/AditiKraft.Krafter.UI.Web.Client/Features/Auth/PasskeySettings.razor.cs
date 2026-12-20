@@ -167,7 +167,7 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
     private void ProtectAccountChange(LocationChangingContext context)
     {
         if (GuardMessage is null) return;
-        if (leavingForLogin && context.TargetLocation == navigation.ToAbsoluteUri("/login").AbsoluteUri) return;
+        if (leavingForLogin && navigation.ToAbsoluteUri(context.TargetLocation) == navigation.ToAbsoluteUri("/login")) return;
         context.PreventNavigation();
     }
 

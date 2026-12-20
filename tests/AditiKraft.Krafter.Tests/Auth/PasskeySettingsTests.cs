@@ -135,10 +135,15 @@ public sealed class PasskeySettingsTests
             Assert.True(navigationLock.ConfirmExternalNavigation);
             await ((IHandleAfterRender)navigationLock).OnAfterRenderAsync();
             Assert.False(await page.Navigation.CanNavigateAsync());
+            Assert.False(await page.Navigation.CanNavigateAsync("/login"));
             Assert.Null(page.Navigation.Target);
             await page.ClickAsync("Sign in again");
             Assert.Equal("/login", page.Navigation.Target);
             Assert.True(page.Navigation.ForceLoad);
+            Assert.True(await page.Navigation.CanNavigateAsync(page.Navigation.Target!));
+            Assert.True(await page.Navigation.CanNavigateAsync("https://app.example/login"));
+            Assert.False(await page.Navigation.CanNavigateAsync("https://other.example/login"));
+            Assert.False(await page.Navigation.CanNavigateAsync());
             Assert.False(navigationLock.ConfirmExternalNavigation);
         });
     }
@@ -213,7 +218,8 @@ public sealed class PasskeySettingsTests
         public TestNavigation() => Initialize("https://app.example/", "https://app.example/account/passkeys");
         protected override void NavigateToCore(string uri, bool forceLoad) { Target = uri; ForceLoad = forceLoad; }
         protected override void SetNavigationLockState(bool value) { }
-        public ValueTask<bool> CanNavigateAsync() => NotifyLocationChangingAsync("https://app.example/users", null, true);
+        public ValueTask<bool> CanNavigateAsync(string target = "https://app.example/users") =>
+            NotifyLocationChangingAsync(target, null, false);
     }
 
     private sealed class JavaScript : IJSRuntime
