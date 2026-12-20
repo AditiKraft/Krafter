@@ -12,6 +12,12 @@ public class UserRefreshToken : ITenant
 
     [NotMapped] public DateTime TokenExpiryTime { get; set; }
 
+    public void Revoke(DateTime nowUtc)
+    {
+        RefreshToken = null;
+        RefreshTokenExpiryTime = nowUtc;
+    }
+
     // A refresh rotates the random secret and keeps the original signed session ID.
     public bool BelongsToSession(string? sessionId) =>
         !string.IsNullOrEmpty(sessionId) && RefreshToken?.StartsWith(sessionId + ".", StringComparison.Ordinal) == true;

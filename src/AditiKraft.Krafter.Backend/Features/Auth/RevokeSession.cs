@@ -14,7 +14,7 @@ namespace AditiKraft.Krafter.Backend.Features.Auth;
 public sealed class RevokeSession
 {
     internal sealed class Handler(ApplicationDbContext db, ITenantGetterService tenant,
-        IOptions<JwtSettings> settings) : IScopedHandler
+        IOptions<JwtSettings> settings, TimeProvider clock) : IScopedHandler
     {
         public async Task RevokeAsync(string token, CancellationToken cancellationToken)
         {
@@ -31,7 +31,7 @@ public sealed class RevokeSession
             {
                 var current = await db.UserRefreshTokens.SingleOrDefaultAsync(x => x.UserId == userId, cancellationToken);
                 if (current is null || !current.BelongsToSession(sessionId)) return false;
-                db.UserRefreshTokens.Remove(current);
+                current.Revoke(clock.GetUtcNow().UtcDateTime);
                 await db.SaveChangesAsync(cancellationToken);
                 return true;
             }, cancellationToken);
