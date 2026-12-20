@@ -21,7 +21,8 @@ public sealed class ChangePassword
         ApplicationDbContext db,
         ICurrentUser currentUser,
         ITenantGetterService tenantGetterService,
-        IJobService jobService) : IScopedHandler
+        IJobService jobService,
+        ILogger<ChangePassword>? logger = null) : IScopedHandler
     {
         public async Task<Response> ChangePasswordAsync(ChangePasswordRequest request)
         {
@@ -61,10 +62,20 @@ public sealed class ChangePassword
 </html>";
             if (!string.IsNullOrWhiteSpace(user.Email))
             {
-                await jobService.EnqueueAsync(
-                    new SendEmailRequestInput { Email = user.Email, Subject = emailSubject, HtmlMessage = emailBody },
-                    nameof(Jobs.SendEmailJob),
-                    CancellationToken.None);
+                try
+                {
+                    await jobService.EnqueueAsync(
+                        new SendEmailRequestInput { Email = user.Email, Subject = emailSubject, HtmlMessage = emailBody },
+                        nameof(Jobs.SendEmailJob),
+                        CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    // Identity has committed the change. The client still needs to sign out.
+                    // Queue errors can include the recipient or message payload.
+                    logger?.LogWarning("Password change notification could not be queued. Failure type: {FailureType}.",
+                        exception.GetType().Name);
+                }
             }
 
             return new Response();

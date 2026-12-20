@@ -1,10 +1,8 @@
 using AditiKraft.Krafter.Backend.Web.Authorization;
 using AditiKraft.Krafter.Backend.Common.Extensions;
-using LinqKit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using AditiKraft.Krafter.Backend.Web;
-using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Auth.Permissions;
@@ -33,20 +31,21 @@ public sealed class GetUsersByRole
                 return Response<PaginationResponse<UserInfo>>.BadRequest("RoleId must contain valid Unicode text without null characters.");
             }
 
-            ExpressionStarter<ApplicationUserRole>? predicate = PredicateBuilder.New<ApplicationUserRole>(true);
-            predicate = predicate.And(c => c.RoleId == roleId);
-
-            IQueryable<UserInfo> query = db.UserRoles
-                .Where(predicate)
-                .Include(c => c.User)
-                .Select(x => new UserInfo
+            // A soft-deleted role can still have membership rows. Apply all three
+            // tenant and deletion filters before counting or paging.
+            IQueryable<UserInfo> query =
+                from membership in db.UserRoles
+                join role in db.Roles on membership.RoleId equals role.Id
+                join user in db.Users on membership.UserId equals user.Id
+                where role.Id == roleId
+                select new UserInfo
                 {
-                    Id = x.User.Id,
-                    FirstName = x.User.FirstName,
-                    LastName = x.User.LastName,
-                    Email = x.User.Email ?? string.Empty,
-                    CreatedOn = x.User.CreatedOn
-                });
+                    Id = user.Id,
+                    FirstName = user.FirstName,
+                    LastName = user.LastName,
+                    Email = user.Email ?? string.Empty,
+                    CreatedOn = user.CreatedOn
+                };
 
             if (!query.TryApplyListQuery(requestInput, QueryProperties, out query, out string error))
             {
