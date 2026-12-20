@@ -51,6 +51,10 @@ No seed, setup URI, recovery code, login challenge or credential response should
 
 ## API and deployment changes
 
+If you customized the backend token service, update callers to `ITokenService.IssueAsync(user, ipAddress, authentication, cancellationToken)`. `TokenAuthentication` groups the original sign-in time, method and session details.
+
+New Google accounts leave the phone number empty. Existing profiles are unchanged. If an earlier version copied email addresses into the phone field, review those records before clearing any values.
+
 `POST /api/tokens` and `POST /api/external-auth/google` now return `Response<LoginResponse>`. Successful `Data` contains either `Tokens` (the existing completed `TokenResponse`) or `Challenge` (opaque ID plus expiry), never both. The second step, `POST /api/two-factor/login`, returns `Response<TokenResponse>` only after verification succeeds. Update external API clients for this contract change.
 
 Authenticated management routes under `/api/two-factor` include `GET /status`, `POST /enrollment-email`, `POST /setup`, `POST /cancel`, `POST /confirm`, `POST /disable`, and `POST /recovery-codes`. To cancel, send the setup response’s `EnrollmentId` in the JSON body. Mutating two-factor requests require `X-Krafter-Mfa: 1`. Browser requests must also have the exact current-host origin. The split-host BFF and typed clients apply these rules. Never relax CORS to arbitrary origins or allow that header from untrusted origins.

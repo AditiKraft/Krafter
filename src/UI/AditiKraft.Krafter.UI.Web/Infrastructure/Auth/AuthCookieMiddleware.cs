@@ -17,13 +17,15 @@ namespace AditiKraft.Krafter.UI.Web.Infrastructure.Auth;
 /// </summary>
 public class AuthCookieMiddleware(RequestDelegate next)
 {
-    private static readonly HashSet<string> AuthPaths = new(StringComparer.OrdinalIgnoreCase)
+    private enum TokenEndpoint { None, PrimaryLogin, TwoFactorLogin, Refresh }
+
+    private static readonly Dictionary<string, TokenEndpoint> Endpoints = new(StringComparer.OrdinalIgnoreCase)
     {
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login"] = TokenEndpoint.TwoFactorLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}"] = TokenEndpoint.Refresh
     };
 
     private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
@@ -33,8 +35,8 @@ public class AuthCookieMiddleware(RequestDelegate next)
 
     public async Task InvokeAsync(HttpContext context)
     {
-        string path = context.Request.Path.Value?.TrimEnd('/') ?? string.Empty;
-        if (!HttpMethods.IsPost(context.Request.Method) || !AuthPaths.Contains(path))
+        TokenEndpoint endpoint = Classify(context.Request);
+        if (endpoint == TokenEndpoint.None)
         {
             await next(context);
             return;
@@ -58,11 +60,8 @@ public class AuthCookieMiddleware(RequestDelegate next)
             {
                 try
                 {
-                    bool primary = path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Passkeys}/login", StringComparison.OrdinalIgnoreCase) ||
-                        path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}", StringComparison.OrdinalIgnoreCase) ||
-                        path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}", StringComparison.OrdinalIgnoreCase);
                     TokenResponse? completed;
-                    if (primary)
+                    if (endpoint == TokenEndpoint.PrimaryLogin)
                     {
                         Response<LoginResponse>? login = await System.Text.Json.JsonSerializer.DeserializeAsync<Response<LoginResponse>>(buffer, JsonOptions);
                         completed = login is { IsError: false, Data.Challenge: null } ? login.Data?.Tokens : null;
@@ -94,10 +93,12 @@ public class AuthCookieMiddleware(RequestDelegate next)
             context.Response.Body = originalBody;
         }
     }
-    internal static bool IsSignIn(HttpRequest request)
-    {
-        string path = request.Path.Value?.TrimEnd('/') ?? string.Empty;
-        return HttpMethods.IsPost(request.Method) && AuthPaths.Contains(path) &&
-            !path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}", StringComparison.OrdinalIgnoreCase);
-    }
+
+    private static TokenEndpoint Classify(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method)
+            ? Endpoints.GetValueOrDefault(request.Path.Value?.TrimEnd('/') ?? string.Empty)
+            : TokenEndpoint.None;
+
+    internal static bool IsSignIn(HttpRequest request) =>
+        Classify(request) is TokenEndpoint.PrimaryLogin or TokenEndpoint.TwoFactorLogin;
 }

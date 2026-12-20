@@ -5,7 +5,6 @@ using AditiKraft.Krafter.Backend.Features.Auth;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Web.Authentication;
-using AditiKraft.Krafter.Backend.Web.Configuration;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Infrastructure.Auth;
@@ -31,9 +30,8 @@ public sealed class JwtSigningKeyEncodingTests
         using var harness = new MfaHarness();
         using MfaScope scope = harness.Scope();
         ApplicationUser user = await scope.AddUserAsync();
-        var tokens = new TokenService(scope.Users, scope.Db, scope.Services.GetRequiredService<IUserService>(),
-            settings, scope.Services.GetRequiredService<IOptions<SecuritySettings>>());
-        TokenResponse issued = await tokens.GenerateTokensAndUpdateUser(user, "encoding-regression");
+        var tokens = new TokenService(scope.Db, scope.Services.GetRequiredService<IUserService>(), settings);
+        TokenResponse issued = await tokens.IssueAsync(user, "encoding-regression", harness.Authentication());
 
         var options = new JwtBearerOptions();
         if (splitUiOptions)
@@ -46,7 +44,7 @@ public sealed class JwtSigningKeyEncodingTests
         Assert.Equal(user.Id, principal.FindFirstValue(ClaimTypes.NameIdentifier));
         Assert.True(await scope.Sessions.ValidateAsync(principal));
 
-        var refresh = new RefreshToken.Handler(scope.Users, scope.Db, tokens, settings, scope.Sessions,
+        var refresh = new RefreshToken.Handler(scope.Db, tokens, settings, scope.Sessions,
             scope.Services.GetRequiredService<ITenantGetterService>());
         var result = await refresh.RefreshTokenAsync(new()
         {

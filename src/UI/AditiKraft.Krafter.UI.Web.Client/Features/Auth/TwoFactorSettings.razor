@@ -1,14 +1,6 @@
 @page "/account/two-factor"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
-@using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth
-@using AditiKraft.Krafter.UI.Web.Client.Common.Models
 @using AditiKraft.Krafter.Contracts.Contracts.Auth
-@inject ITwoFactorApi Api
-@inject IAuthenticationService Authentication
-@inject AccountSecurityNavigationGuard SecurityNavigationGuard
-@inject DialogService Dialogs
-@inject IJSRuntime Js
-@implements IDisposable
 
 <PageTitle>Two-factor authentication</PageTitle>
 <NavigationLock ConfirmExternalNavigation="GuardNavigation" OnBeforeInternalNavigation="PreventRecoveryCodeLoss" />
@@ -27,7 +19,12 @@
         <h2>Save your recovery codes</h2>
         <p>Each code can be used once in place of your authenticator. Store them somewhere safe. These codes will not be shown again.</p>
         <p>Your previous sessions have been revoked. After saving these codes, sign in again.</p>
-        <ul>@foreach (string recoveryCode in recoveryCodes) { <li><code>@recoveryCode</code></li> }</ul>
+        <ul>
+            @foreach (string recoveryCode in recoveryCodes)
+            {
+                <li><code>@recoveryCode</code></li>
+            }
+        </ul>
         <RadzenButton Text="Download recovery codes" Click="@DownloadCodesAsync" IsBusy="downloadingCodes" Disabled="signingOut" />
         @if (downloadRequested)
         {
@@ -47,9 +44,9 @@
         <p>Setup key: <code>@setup.SharedKey</code></p>
         <RadzenTemplateForm Data="@confirmation" Submit="@((TwoFactorRequest request) => ConfirmSetupAsync(request))">
             <RadzenLabel Text="Six-digit authenticator code" Component="EnrollmentCode" />
-            <RadzenTextBox Name="EnrollmentCode" @bind-Value="confirmation.Code" Disabled="busy" autocomplete="one-time-code" Style="width:100%" />
-            <RadzenButton ButtonType="ButtonType.Submit" Text="Verify and enable" IsBusy="busy" class="rz-mt-3" />
-            <RadzenButton Text="Cancel setup" Click="@CancelSetupAsync" Disabled="busy" ButtonStyle="ButtonStyle.Light" />
+            <RadzenTextBox Name="EnrollmentCode" @bind-Value="confirmation.Code" Disabled="IsBusy" autocomplete="one-time-code" Style="width:100%" />
+            <RadzenButton ButtonType="ButtonType.Submit" Text="Verify and enable" IsBusy="IsBusy" class="rz-mt-3" />
+            <RadzenButton Text="Cancel setup" Click="@CancelSetupAsync" Disabled="IsBusy" ButtonStyle="ButtonStyle.Light" />
         </RadzenTemplateForm>
     }
     else if (signInRequired)
@@ -65,7 +62,7 @@
         }
         else
         {
-            <RadzenButton Text="Retry loading account security" Click="@RetryStatusAsync" IsBusy="busy" />
+            <RadzenButton Text="Retry loading account security" Click="@RetryStatusAsync" IsBusy="IsBusy" />
         }
     }
     else
@@ -91,17 +88,21 @@
                 <p>Verify an unused authenticator code or a recovery code before changing these settings. If you just used a code, wait for the next code.</p>
             }
             <RadzenLabel Text="Authenticator or recovery code" Component="ManagementCode" />
-            <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" Disabled="busy" autocomplete="one-time-code" Style="width:100%" />
-            <div class="rz-my-3"><RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery" Disabled="@(busy || (status.RecoveryCodesRemaining == 0 && status.RecoveryReplacementExpiresAt is null))" /><RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" /></div>
+            <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" Disabled="IsBusy" autocomplete="one-time-code" Style="width:100%" />
+            <div class="rz-my-3">
+                <RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery"
+                                Disabled="@(IsBusy || (status.RecoveryCodesRemaining == 0 && status.RecoveryReplacementExpiresAt is null))" />
+                <RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" />
+            </div>
             @if (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 1)
             {
                 <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
                     Starting a replacement uses your last recovery code, even if you cancel. Have your new authenticator ready.
                 </RadzenAlert>
             }
-            <RadzenButton Text="Replace authenticator" Click="@BeginSetupAsync" IsBusy="busy" />
-            <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="@(busy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" class="rz-m-2" />
-            <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="@(busy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" ButtonStyle="ButtonStyle.Danger" />
+            <RadzenButton Text="Replace authenticator" Click="@BeginSetupAsync" IsBusy="IsBusy" />
+            <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="@(IsBusy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" class="rz-m-2" />
+            <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="@(IsBusy || (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 0))" ButtonStyle="ButtonStyle.Danger" />
         }
         else
         {
@@ -109,397 +110,20 @@
             @if (status.HasPassword)
             {
                 <RadzenLabel Text="Current password" Component="EnrollmentPassword" />
-                <RadzenPassword Name="EnrollmentPassword" @bind-Value="proof.Password" Disabled="busy" autocomplete="current-password" Style="width:100%" />
+                <RadzenPassword Name="EnrollmentPassword" @bind-Value="proof.Password" Disabled="IsBusy" autocomplete="current-password" Style="width:100%" />
             }
             else
             {
                 <p>Sign in with Google again if more than five minutes have passed. Then verify your account email to set up your first authenticator.</p>
-                <RadzenButton Text="Send verification code" Click="@SendEnrollmentEmailAsync" Disabled="busy" ButtonStyle="ButtonStyle.Light" />
+                <RadzenButton Text="Send verification code" Click="@SendEnrollmentEmailAsync" Disabled="IsBusy" ButtonStyle="ButtonStyle.Light" />
                 @if (proof.EnrollmentEmailId is not null)
                 {
                     <p role="status">Enter the eight-digit code sent to your verified email. It expires at @enrollmentEmailExpiresAt.ToLocalTime().ToString("T") (your local time).</p>
                     <RadzenLabel Text="Email verification code" Component="EnrollmentEmailCode" />
-                    <RadzenTextBox Name="EnrollmentEmailCode" @bind-Value="proof.Code" Disabled="busy" autocomplete="one-time-code" inputmode="numeric" Style="width:100%" />
+                    <RadzenTextBox Name="EnrollmentEmailCode" @bind-Value="proof.Code" Disabled="IsBusy" autocomplete="one-time-code" inputmode="numeric" Style="width:100%" />
                 }
             }
-            <RadzenButton Text="Set up authenticator" Click="@BeginSetupAsync" IsBusy="busy" Disabled="@(!status.HasPassword && proof.EnrollmentEmailId is null)" class="rz-mt-3" />
+            <RadzenButton Text="Set up authenticator" Click="@BeginSetupAsync" IsBusy="IsBusy" Disabled="@(!status.HasPassword && proof.EnrollmentEmailId is null)" class="rz-mt-3" />
         }
     }
 </RadzenCard>
-
-@code
-{
-    private DateTimeOffset enrollmentEmailExpiresAt;
-    private TwoFactorStatusResponse? status;
-    private TwoFactorSetupResponse? setup;
-    private IReadOnlyList<string>? recoveryCodes;
-    private readonly TwoFactorManagementRequest proof = new();
-    private readonly TwoFactorRequest confirmation = new();
-    private string? error;
-    private string? navigationWarning;
-    private bool busy;
-    private bool secretRequestPending;
-    private bool recoveryCodesSaved;
-    private bool downloadingCodes;
-    private bool downloadRequested;
-    private bool signingOut;
-    private bool signInRequired;
-    private IDisposable? navigationGuardRegistration;
-    private string? NavigationBlockingMessage => secretRequestPending
-        ? "Please wait for the account security request to finish before leaving this page."
-        : recoveryCodes is not null && !recoveryCodesSaved
-            ? "Save your recovery codes and confirm that you have saved them before leaving this page."
-            : null;
-    private bool GuardNavigation => NavigationBlockingMessage is not null;
-    private string QrImage => "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(setup!.QrCodeSvg));
-
-    protected override async Task OnInitializedAsync()
-    {
-        navigationGuardRegistration = SecurityNavigationGuard.Register(() => NavigationBlockingMessage);
-        LocalAppState.CurrentPageTitle = "Two-factor authentication";
-        // Secret-bearing setup and recovery responses never participate in SSR persistence.
-        if (OperatingSystem.IsBrowser())
-        {
-            await LoadStatusAsync();
-        }
-    }
-
-    private async Task LoadStatusAsync()
-    {
-        status = null;
-        error = null;
-        // Remove the previous setup key from the page while the status request is pending.
-        StateHasChanged();
-        Response<TwoFactorStatusResponse> result = await AuthApiErrors.CallAsync(() => Api.StatusAsync());
-        if (result.IsError)
-        {
-            error = result.Message;
-        }
-        else
-        {
-            status = result.Data;
-        }
-    }
-
-    private async Task RetryStatusAsync()
-    {
-        if (busy || status is not null || error is null) return;
-        busy = true;
-        try
-        {
-            await LoadStatusAsync();
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private async Task SendEnrollmentEmailAsync()
-    {
-        if (busy) return;
-        busy = true;
-        error = null;
-        try
-        {
-            var result = await AuthApiErrors.CallAsync(() => Api.RequestEnrollmentEmailAsync());
-            if (result.IsError)
-            {
-                error = result.Message;
-                if (result.StatusCode != 429)
-                {
-                    proof.EnrollmentEmailId = null;
-                    proof.Code = string.Empty;
-                }
-            }
-            else
-            {
-                proof.EnrollmentEmailId = result.Data!.Id;
-                enrollmentEmailExpiresAt = result.Data.ExpiresAt;
-                proof.Code = string.Empty;
-            }
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private bool HasManagementProof()
-    {
-        if (status is null) return false;
-        error = status switch
-        {
-            { IsEnabled: true } when string.IsNullOrWhiteSpace(proof.Code) => "Enter your authenticator or recovery code.",
-            { IsEnabled: false, HasPassword: true } when string.IsNullOrWhiteSpace(proof.Password) => "Enter your current password.",
-            { IsEnabled: false, HasPassword: false } when proof.EnrollmentEmailId is null || string.IsNullOrWhiteSpace(proof.Code) =>
-                "Request a verification code and enter the code from your email.",
-            _ => null
-        };
-        return error is null;
-    }
-
-    private async Task BeginSetupAsync()
-    {
-        if (busy || !HasManagementProof())
-        {
-            return;
-        }
-        busy = true;
-        secretRequestPending = true;
-        error = null;
-        navigationWarning = null;
-        try
-        {
-            Response<TwoFactorSetupResponse> result = await AuthApiErrors.CallAsync(() => Api.SetupAsync(proof));
-            if (result.IsError)
-            {
-                error = result.Message;
-            }
-            else
-            {
-                proof.EnrollmentEmailId = null;
-                setup = result.Data;
-                confirmation.ChallengeId = setup!.EnrollmentId;
-            }
-        }
-        finally
-        {
-            ClearProof();
-            secretRequestPending = false;
-            navigationWarning = null;
-            busy = false;
-        }
-    }
-
-    private async Task ConfirmSetupAsync(TwoFactorRequest _)
-    {
-        if (busy)
-        {
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(confirmation.Code))
-        {
-            error = "Enter your six-digit authenticator code.";
-            return;
-        }
-        busy = true;
-        secretRequestPending = true;
-        error = null;
-        navigationWarning = null;
-        try
-        {
-            Response<RecoveryCodesResponse> result = await AuthApiErrors.CallAsync(() => Api.ConfirmAsync(confirmation));
-            if (result.IsError && result.StatusCode == 401)
-            {
-                await EndSetupAsync();
-                error ??= result.Message ?? "Setup expired. Begin setup again.";
-            }
-            else if (result.IsError)
-            {
-                error = result.Message;
-            }
-            else
-            {
-                recoveryCodes = result.Data!.Codes;
-                recoveryCodesSaved = false;
-                downloadRequested = false;
-                setup = null;
-            }
-        }
-        finally
-        {
-            confirmation.Code = string.Empty;
-            secretRequestPending = false;
-            navigationWarning = null;
-            busy = false;
-        }
-    }
-
-    private async Task RegenerateCodesAsync()
-    {
-        if (busy || !HasManagementProof())
-        {
-            return;
-        }
-        busy = true;
-        // Keep the page until the result arrives: canceling an HTTP request cannot undo a committed replacement.
-        secretRequestPending = true;
-        error = null;
-        navigationWarning = null;
-        try
-        {
-            if (await Dialogs.Confirm("This invalidates every previous recovery code and session. Continue?", "Replace recovery codes") != true)
-            {
-                return;
-            }
-            Response<RecoveryCodesResponse> result = await AuthApiErrors.CallAsync(() => Api.RegenerateAsync(proof));
-            if (result.IsError)
-            {
-                error = result.Message;
-            }
-            else
-            {
-                recoveryCodes = result.Data!.Codes;
-                recoveryCodesSaved = false;
-                downloadRequested = false;
-            }
-        }
-        finally
-        {
-            ClearProof();
-            secretRequestPending = false;
-            navigationWarning = null;
-            busy = false;
-        }
-    }
-
-    private async Task DisableAsync()
-    {
-        if (busy || !HasManagementProof())
-        {
-            return;
-        }
-        busy = true;
-        error = null;
-        try
-        {
-            if (await Dialogs.Confirm("Disable two-factor authentication and revoke your previous sessions?", "Disable two-factor authentication") != true)
-            {
-                return;
-            }
-            Response result = await AuthApiErrors.CallAsync(() => Api.DisableAsync(proof));
-            if (result.IsError)
-            {
-                error = result.Message;
-            }
-            else
-            {
-                signInRequired = true;
-                await SignInAgainAsync();
-            }
-        }
-        finally
-        {
-            ClearProof();
-            busy = false;
-        }
-    }
-
-    private async Task CancelSetupAsync()
-    {
-        if (busy || setup is null)
-        {
-            return;
-        }
-        busy = true;
-        error = null;
-        try
-        {
-            var request = new CancelTwoFactorEnrollmentRequest { EnrollmentId = setup.EnrollmentId };
-            Response result = await AuthApiErrors.CallAsync(() => Api.CancelAsync(request));
-            if (result.IsError)
-            {
-                error = result.Message ?? "Unable to cancel setup. Please try again.";
-                return;
-            }
-
-            await EndSetupAsync();
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private async Task EndSetupAsync()
-    {
-        setup = null;
-        confirmation.Code = string.Empty;
-        confirmation.ChallengeId = string.Empty;
-        proof.UseRecoveryCode = false;
-        // A recovery code used to start replacement stays consumed after cancellation or expiry.
-        await LoadStatusAsync();
-    }
-
-    private void ClearProof()
-    {
-        proof.Password = string.Empty;
-        proof.Code = string.Empty;
-    }
-    private void PreventRecoveryCodeLoss(LocationChangingContext context)
-    {
-        if (NavigationBlockingMessage is not { } message)
-        {
-            return;
-        }
-
-        context.PreventNavigation();
-        navigationWarning = message;
-    }
-
-    private void AcknowledgeSavedCodes(bool saved)
-    {
-        if (recoveryCodes is null || downloadingCodes || signingOut)
-        {
-            return;
-        }
-
-        recoveryCodesSaved = saved;
-        navigationWarning = null;
-    }
-
-    private async Task DownloadCodesAsync()
-    {
-        if (recoveryCodes is null || downloadingCodes || signingOut)
-        {
-            return;
-        }
-
-        downloadingCodes = true;
-        error = null;
-        try
-        {
-            await Js.InvokeVoidAsync("krafterDownloadRecoveryCodes", string.Join(Environment.NewLine, recoveryCodes));
-            // Starting a browser download does not prove the user saved the file.
-            downloadRequested = true;
-        }
-        catch (JSException)
-        {
-            error = "Unable to start the download. Copy the recovery codes above to a safe place, then confirm that you saved them.";
-        }
-        finally
-        {
-            downloadingCodes = false;
-        }
-    }
-
-    private async Task SignInAgainAsync()
-    {
-        if (signingOut || secretRequestPending || downloadingCodes || (recoveryCodes is not null && !recoveryCodesSaved))
-        {
-            return;
-        }
-
-        signingOut = true;
-        error = null;
-        try
-        {
-            if (await Authentication.LogoutAsync("MFA settings changed"))
-            {
-                recoveryCodes = null;
-                setup = null;
-            }
-            else
-            {
-                error = Authentication.ErrorMessage;
-            }
-        }
-        finally
-        {
-            signingOut = false;
-        }
-    }
-
-    public void Dispose() => navigationGuardRegistration?.Dispose();
-}

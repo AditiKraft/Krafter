@@ -149,7 +149,6 @@ public sealed class ExternalAuth
                     LastName = verified.FamilyName,
                     Email = verified.Email,
                     EmailConfirmed = true,
-                    PhoneNumber = verified.Email,
                     UserName = verified.Email,
                     Id = Guid.NewGuid().ToString()
                 };

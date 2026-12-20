@@ -117,7 +117,7 @@ public sealed class TwoFactorEndpointTests
         using var harness = new MfaHarness();
         using MfaScope scope = harness.Scope();
         var user = await scope.AddUserAsync();
-        TokenResponse issued = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test");
+        TokenResponse issued = await scope.Tokens.IssueAsync(user, "test", harness.Authentication());
         WebApplicationBuilder builder = Builder();
         builder.AddFluentValidationEndpointFilter();
         builder.Services.AddValidatorsFromAssemblyContaining<TokenRequestValidator>();

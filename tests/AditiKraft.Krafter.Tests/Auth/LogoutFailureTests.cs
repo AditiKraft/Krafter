@@ -40,7 +40,7 @@ public sealed class LogoutFailureTests
     {
         using var harness = new MfaHarness();
         using MfaScope scope = harness.Scope();
-        var tokens = await scope.Tokens.GenerateTokensAndUpdateUser(await scope.AddUserAsync(), "test");
+        var tokens = await scope.Tokens.IssueAsync(await scope.AddUserAsync(), "test", harness.Authentication());
         var storage = new Storage(tokens);
         var services = new ServiceCollection();
         services.AddLogging();
@@ -459,7 +459,7 @@ public sealed class LogoutFailureTests
             return inner.LogoutAsync(cancellation);
         }
         public Task<Response<LoginResponse>> CreateTokenAsync(TokenRequest request, CancellationToken cancellation) => inner.CreateTokenAsync(request, cancellation);
-        public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation) => inner.ExternalAuthAsync(request, cancellation);
+        public Task<Response<LoginResponse>> ExternalAuthAsync(GoogleAuthRequest request, CancellationToken cancellation) => inner.ExternalAuthAsync(request, cancellation);
         public Task<Response<TokenResponse>> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellation) => inner.RefreshTokenAsync(request, cancellation);
         public Task<Response<TokenResponse>> CompleteTwoFactorAsync(TwoFactorRequest request, CancellationToken cancellation) => inner.CompleteTwoFactorAsync(request, cancellation);
         public Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellation) => inner.GetCurrentTokenAsync(cancellation);

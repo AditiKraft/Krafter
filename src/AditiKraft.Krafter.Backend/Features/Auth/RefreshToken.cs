@@ -1,14 +1,12 @@
 using System.Security.Claims;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
-using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Backend.Web;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -18,7 +16,6 @@ namespace AditiKraft.Krafter.Backend.Features.Auth;
 public sealed class RefreshToken
 {
     internal sealed class Handler(
-        UserManager<ApplicationUser> userManager,
         ApplicationDbContext applicationDbContext,
         ITokenService tokenService,
         IOptions<JwtSettings> jwtSettings,
@@ -34,38 +31,28 @@ public sealed class RefreshToken
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string token = request.Token;
             string refreshProof = request.RefreshToken;
-            ClaimsPrincipal? principal = SessionTokenReader.Read(token, _jwtSettings);
+            ClaimsPrincipal? principal = SessionTokenReader.Read(request.Token, _jwtSettings);
             string? userId = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
             string? tenantId = tenant.Tenant.Id;
-            if (string.IsNullOrEmpty(refreshProof) || string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(tenantId) ||
-                principal!.FindFirstValue(AppClaimTypes.TenantId) != tenantId)
+            if (principal is null || string.IsNullOrEmpty(refreshProof) || string.IsNullOrEmpty(userId) ||
+                string.IsNullOrEmpty(tenantId) || principal.FindFirstValue(AppClaimTypes.TenantId) != tenantId)
             {
                 return Response<TokenResponse>.Unauthorized("Invalid token.");
             }
 
             return await AccountAuthenticationTransaction.RunAsync(applicationDbContext, tenantId, userId, async () =>
             {
-                // Revalidate the original credential against state reloaded under the same lock
-                // as MFA changes and login. A stale refresh must never inherit a newer version.
-                ClaimsPrincipal? userPrincipal = SessionTokenReader.Read(token, _jwtSettings);
-                if (userPrincipal is null || !await sessions.ValidateAsync(userPrincipal, cancellationToken))
+                // The signed claims are fixed. Account state and the stored credential can change while we wait.
+                if (await sessions.FindValidSessionAsync(principal, cancellationToken) is not { } session)
                 {
                     return Response<TokenResponse>.Unauthorized("Invalid token.");
                 }
 
-                ApplicationUser? user = await userManager.FindByIdAsync(userId);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (user is null)
-                {
-                    return Response<TokenResponse>.Unauthorized("Authentication failed.");
-                }
-
                 UserRefreshToken? refreshToken = await applicationDbContext.UserRefreshTokens
-                    .FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
+                    .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
 
-                string? sessionId = userPrincipal.FindFirstValue(AppClaimTypes.SessionId);
+                string? sessionId = principal.FindFirstValue(AppClaimTypes.SessionId);
                 if (refreshToken is null || !refreshToken.BelongsToSession(sessionId) ||
                     refreshToken.RefreshToken != refreshProof ||
                     refreshToken.RefreshTokenExpiryTime <= DateTime.UtcNow)
@@ -73,12 +60,16 @@ public sealed class RefreshToken
                     return Response<TokenResponse>.Unauthorized("Invalid or expired refresh token.");
                 }
 
-                return Response<TokenResponse>.Success(await tokenService.GenerateTokensAndUpdateUser(user, ipAddress,
-                    long.Parse(userPrincipal.FindFirstValue(AppClaimTypes.AuthenticationTime)!, System.Globalization.CultureInfo.InvariantCulture),
-                    userPrincipal.FindFirstValue(AppClaimTypes.AuthenticationMethod) ?? "pwd",
-                    mfaVerified: userPrincipal.FindFirstValue(AppClaimTypes.Mfa) == "true", cancellationToken: cancellationToken,
-                    googleVerifiedEmail: userPrincipal.FindFirstValue(AppClaimTypes.GoogleVerifiedEmail),
-                    sessionId: sessionId));
+                var authentication = new TokenAuthentication(session.AuthenticatedAt,
+                    principal.FindFirstValue(AppClaimTypes.AuthenticationMethod) ?? "pwd")
+                {
+                    MfaVerified = principal.FindFirstValue(AppClaimTypes.Mfa) == "true",
+                    GoogleVerifiedEmail = principal.FindFirstValue(AppClaimTypes.GoogleVerifiedEmail),
+                    SessionId = sessionId
+                };
+                TokenResponse tokens = await tokenService.IssueAsync(session.User, ipAddress, authentication,
+                    cancellationToken);
+                return Response<TokenResponse>.Success(tokens);
             }, cancellationToken);
         }
     }

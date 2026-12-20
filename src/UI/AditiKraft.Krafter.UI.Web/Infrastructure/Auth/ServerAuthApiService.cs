@@ -78,9 +78,8 @@ public class ServerAuthApiService(
         }
     }
 
-    public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation) =>
-        ServerAuthApiErrors.CallAsync(() => authApi.GoogleAuthAsync(new GoogleAuthRequest
-        { Handoff = request.GoogleHandoff ?? string.Empty, BrowserNonce = request.GoogleBrowserNonce ?? string.Empty }, cancellation), cancellation);
+    public Task<Response<LoginResponse>> ExternalAuthAsync(GoogleAuthRequest request, CancellationToken cancellation) =>
+        ServerAuthApiErrors.CallAsync(() => authApi.GoogleAuthAsync(request, cancellation), cancellation);
 
     public async Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellation)
     {

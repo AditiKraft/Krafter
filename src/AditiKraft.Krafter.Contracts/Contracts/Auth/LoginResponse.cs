@@ -7,5 +7,3 @@ public sealed record LoginResponse(TokenResponse? Tokens, TwoFactorChallengeResp
     public static LoginResponse Completed(TokenResponse tokens) => new(tokens, null);
     public static LoginResponse Pending(string id, DateTimeOffset expires) => new(null, new(id, expires));
 }
-
-public sealed record TwoFactorChallengeResponse(string Id, DateTimeOffset ExpiresAt);

@@ -218,7 +218,7 @@ public sealed class RefitRefreshCoordinationTests
         }
 
         public Task<Response<LoginResponse>> CreateTokenAsync(TokenRequest request, CancellationToken cancellation) => throw new NotSupportedException();
-        public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation) => throw new NotSupportedException();
+        public Task<Response<LoginResponse>> ExternalAuthAsync(GoogleAuthRequest request, CancellationToken cancellation) => throw new NotSupportedException();
         public Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellation) => throw new NotSupportedException();
         public Task LogoutAsync(CancellationToken cancellation) => throw new NotSupportedException();
     }

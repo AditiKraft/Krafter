@@ -80,7 +80,11 @@ public class AuthenticationService(
     public string? ErrorMessage { get; private set; }
 
     public Task<bool> LoginAsync(TokenRequest model) => FinishLoginAsync(() => model.IsExternalLogin
-        ? apiService.ExternalAuthAsync(model, CancellationToken.None)
+        ? apiService.ExternalAuthAsync(new GoogleAuthRequest
+        {
+            Handoff = model.GoogleHandoff ?? string.Empty,
+            BrowserNonce = model.GoogleBrowserNonce ?? string.Empty
+        }, CancellationToken.None)
         : apiService.CreateTokenAsync(model, CancellationToken.None));
 
     public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => FinishLoginAsync(() =>

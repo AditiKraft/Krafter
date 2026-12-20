@@ -10,7 +10,7 @@ public interface IAuthApiService
 
     public Task<Response<TokenResponse>> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellation);
 
-    public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation);
+    public Task<Response<LoginResponse>> ExternalAuthAsync(GoogleAuthRequest request, CancellationToken cancellation);
 
     public Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellation);
 

@@ -1,8 +1,11 @@
+using System.Security.Cryptography;
+using System.Text;
 using AditiKraft.Krafter.Contracts.Common;
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Features.Auth.Common;
-using AditiKraft.Krafter.UI.Web.Client.Common.Models;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 
@@ -23,7 +26,7 @@ public partial class Login(
     [SupplyParameterFromQuery(Name = "error")]
     public string? Error { get; set; }
 
-    private string? QueryErrorMessage => Error switch
+    private string? QueryErrorMessage => _signInStarted ? null : Error switch
     {
         "google-auth-failed" => "Unable to sign in with Google. Please try again.",
         "invalid-google-state" => "Google sign-in expired or could not be verified. Please try again.",
@@ -36,8 +39,9 @@ public partial class Login(
 
     [CascadingParameter] public bool IsMobileDevice { get; set; }
 
-    public bool isBusy { get; set; }
+    private bool isBusy;
     public TokenRequest TokenRequestInput { get; set; } = new();
+    private readonly TwoFactorRequest verification = new();
     private bool _shouldRedirect;
     private bool _signInStarted;
     private bool _disposed;
@@ -84,20 +88,6 @@ public partial class Login(
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(LocalAppState.GoogleLoginReturnUrl) &&
-                (string.IsNullOrWhiteSpace(ReturnUrl) || ReturnUrl == "/"))
-            {
-                ReturnUrl = LocalAppState.GoogleLoginReturnUrl;
-                LocalAppState.GoogleLoginReturnUrl = "";
-            }
-
-            if (!string.IsNullOrWhiteSpace(ReturnUrl) &&
-                (ReturnUrl.Contains("/login", StringComparison.InvariantCultureIgnoreCase)
-                 || ReturnUrl.Contains("Account/Login", StringComparison.InvariantCultureIgnoreCase)))
-            {
-                ReturnUrl = "/";
-            }
-
             _shouldRedirect = true;
         }
     }
@@ -126,26 +116,32 @@ public partial class Login(
         }
     }
 
-    private void PrepareSignIn()
+    private bool TryStartSignIn()
     {
-        // A device prompt can stay open long before the credential exchange advances SessionVersion.
+        if (isBusy || _disposed) return false;
+
+        // A session check can finish during a device prompt or Google nonce write.
         _signInStarted = true;
         _shouldRedirect = false;
         passkeyError = null;
-        Error = null;
         sessionCheckError = null;
-        // AuthorizeRouteView can show Login in place on a protected route.
-        if (string.IsNullOrEmpty(ReturnUrl))
-        {
-            ReturnUrl = new Uri(navigationManager.Uri).PathAndQuery;
-        }
+        isBusy = true;
+        return true;
     }
 
-    private async Task CreateToken(TokenRequest loginArgs)
+    private string SafeReturnUrl()
     {
-        if (isBusy || _disposed) return;
-        PrepareSignIn();
-        isBusy = true;
+        if (!string.IsNullOrEmpty(ReturnUrl))
+            return LocalReturnPath.Normalize(ReturnUrl);
+
+        // AuthorizeRouteView can render Login in place on a protected page.
+        var current = new Uri(navigationManager.Uri);
+        return LocalReturnPath.Normalize(current.PathAndQuery + current.Fragment);
+    }
+
+    private async Task CreateTokenAsync(TokenRequest loginArgs)
+    {
+        if (!TryStartSignIn()) return;
         try
         {
             if (await authenticationService.LoginAsync(loginArgs) && !_disposed)
@@ -160,9 +156,8 @@ public partial class Login(
 
     private async Task SignInWithPasskeyAsync()
     {
-        if (isBusy || _disposed) return;
-        PrepareSignIn();
-        isBusy = true;
+        if (authenticationService.PendingChallenge is not null || !TryStartSignIn()) return;
+
         TokenRequestInput.Password = string.Empty;
         try
         {
@@ -180,7 +175,8 @@ public partial class Login(
                 CeremonyId = credential.CeremonyId!,
                 CredentialJson = credential.CredentialJson!
             });
-            if (success && !_disposed) navigationManager.NavigateTo(SafeReturnUrl());
+            if (success && !_disposed)
+                navigationManager.NavigateTo(SafeReturnUrl());
         }
         catch (Exception)
         {
@@ -193,46 +189,52 @@ public partial class Login(
         }
     }
 
-    private readonly TwoFactorRequest verification = new();
-
-    private async Task VerifyTwoFactor(TwoFactorRequest _)
+    private async Task VerifyTwoFactorAsync(TwoFactorRequest request)
     {
-        if (isBusy || _disposed) return;
-        Error = null;
-        isBusy = true;
+        if (!TryStartSignIn()) return;
         try
         {
-            if (await authenticationService.VerifyTwoFactorAsync(verification.Code, verification.UseRecoveryCode) && !_disposed)
+            if (await authenticationService.VerifyTwoFactorAsync(request.Code, request.UseRecoveryCode) && !_disposed)
                 navigationManager.NavigateTo(SafeReturnUrl());
         }
         finally
         {
-            verification.Code = string.Empty;
-            if (authenticationService.PendingChallenge is null) verification.UseRecoveryCode = false;
+            request.Code = string.Empty;
+            if (authenticationService.PendingChallenge is null) request.UseRecoveryCode = false;
             isBusy = false;
         }
     }
 
     private void CancelVerification()
     {
+        if (isBusy || _disposed) return;
+
         verification.Code = string.Empty;
         verification.UseRecoveryCode = false;
         authenticationService.CancelTwoFactor();
     }
 
-    private string SafeReturnUrl() => LocalReturnUrl.Normalize(ReturnUrl);
-
-    private async Task StartGoogleLogin()
+    private async Task StartGoogleLoginAsync()
     {
-        if (isBusy) return;
-        PrepareSignIn();
+        if (!TryStartSignIn()) return;
+        try
+        {
+            string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            await sessionStorage.SetItemAsStringAsync("krafter-google-browser-nonce", nonce);
+            if (_disposed) return;
 
-        string nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-        await sessionStorage.SetItemAsStringAsync("krafter-google-browser-nonce", nonce);
-        string nonceHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(nonce)));
-        string origin = new Uri(navigationManager.BaseUri).GetLeftPart(UriPartial.Authority);
-        string start = new Uri(appUrls.GetRootUiUri(), "/authentication/google/start").AbsoluteUri;
-        navigationManager.NavigateTo(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(start,
-            new Dictionary<string, string?> { ["origin"] = origin, ["returnUrl"] = SafeReturnUrl(), ["nonceHash"] = nonceHash }), true);
+            string start = new Uri(appUrls.GetRootUiUri(), "/authentication/google/start").AbsoluteUri;
+            string url = QueryHelpers.AddQueryString(start, new Dictionary<string, string?>
+            {
+                ["origin"] = new Uri(navigationManager.BaseUri).GetLeftPart(UriPartial.Authority),
+                ["returnUrl"] = SafeReturnUrl(),
+                ["nonceHash"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nonce)))
+            });
+            navigationManager.NavigateTo(url, forceLoad: true);
+        }
+        finally
+        {
+            isBusy = false;
+        }
     }
 }

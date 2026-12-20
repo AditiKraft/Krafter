@@ -24,7 +24,7 @@
 
             <RadzenStack JustifyContent="JustifyContent.Center" AlignItems="AlignItems.Center">
                 <RadzenButton ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
-                              class="google-login-button" Disabled="isBusy" aria-label="Sign in with Google" Click="@StartGoogleLogin">
+                              class="google-login-button" Disabled="isBusy" aria-label="Sign in with Google" Click="@StartGoogleLoginAsync">
                     <RadzenImage Path="@(themeManager.CurrentActive == ThemeManager.ThemePreference.Light ? "login-with-google-dark.svg" : "login-with-google-light.svg")"
                                  AlternateText="" aria-hidden="true" />
                 </RadzenButton>
@@ -47,11 +47,11 @@
             {
                 <RadzenText TagName="TagName.H2">Two-factor verification</RadzenText>
                 <p>Enter your authenticator code. If you lost your authenticator, use one of your recovery codes.</p>
-                <RadzenTemplateForm Data="@verification" Submit="@((TwoFactorRequest request) => VerifyTwoFactor(request))">
+                <RadzenTemplateForm TItem="TwoFactorRequest" Data="@verification" Submit="@VerifyTwoFactorAsync">
                     <RadzenLabel Text="Verification or recovery code" Component="VerificationCode" />
-                    <RadzenTextBox Name="VerificationCode" @bind-Value="verification.Code" autocomplete="one-time-code" Style="width:100%" />
+                    <RadzenTextBox Name="VerificationCode" Disabled="isBusy" @bind-Value="verification.Code" autocomplete="one-time-code" Style="width:100%" />
                     <div class="rz-my-3">
-                        <RadzenCheckBox @bind-Value="verification.UseRecoveryCode" Name="UseRecoveryCode" />
+                        <RadzenCheckBox @bind-Value="verification.UseRecoveryCode" Name="UseRecoveryCode" Disabled="isBusy" />
                         <RadzenLabel Component="UseRecoveryCode" Text="Use a recovery code" />
                     </div>
                     @if (verification.UseRecoveryCode)
@@ -65,7 +65,7 @@
             }
             else
             {
-            <RadzenTemplateForm Data="@TokenRequestInput" Submit="@((TokenRequest __) => CreateToken(__))">
+            <RadzenTemplateForm TItem="TokenRequest" Data="@TokenRequestInput" Submit="@CreateTokenAsync">
                 <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())"/>
                 <RadzenStack Gap="0.5rem">
                     <RadzenRow AlignItems="AlignItems.Center">

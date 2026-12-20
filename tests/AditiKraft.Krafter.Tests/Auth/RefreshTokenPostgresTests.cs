@@ -171,7 +171,7 @@ public sealed class RefreshTokenPostgresTests
     }
 
     private static RefreshToken.Handler RefreshHandler(MfaScope scope) => new(
-        scope.Users, scope.Db, scope.Tokens, scope.Services.GetRequiredService<IOptions<JwtSettings>>(), scope.Sessions,
+        scope.Db, scope.Tokens, scope.Services.GetRequiredService<IOptions<JwtSettings>>(), scope.Sessions,
         scope.Services.GetRequiredService<ITenantGetterService>());
 
     private static RefreshTokenRequest Request(TokenResponse token) => new() { Token = token.Token, RefreshToken = token.RefreshToken };

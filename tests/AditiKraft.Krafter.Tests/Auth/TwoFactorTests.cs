@@ -104,7 +104,8 @@ public sealed class TwoFactorTests
         using MfaScope scope = harness.Scope();
         var user = await scope.AddUserAsync();
         await harness.EnrollAsync(scope, user);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => scope.Tokens.GenerateTokensAndUpdateUser(user, "test"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope.Tokens.IssueAsync(user, "test", harness.Authentication()));
     }
 
     [Fact]
@@ -383,6 +384,8 @@ internal sealed class MfaHarness : IDisposable
     }
     public IServiceProvider Services => provider;
     public MfaScope Scope(string tenantId = "test") => new(provider.CreateScope(), tenantId);
+    public TokenAuthentication Authentication(string method = "pwd", string? googleVerifiedEmail = null) =>
+        new(Clock.GetUtcNow().ToUnixTimeSeconds(), method) { GoogleVerifiedEmail = googleVerifiedEmail };
     public string Code(string secret) => new Totp(Base32Encoding.ToBytes(secret)).ComputeTotp(Clock.GetUtcNow().UtcDateTime);
     public async Task<ClaimsPrincipal> ManagementPrincipalAsync(MfaScope scope, string userId)
     {

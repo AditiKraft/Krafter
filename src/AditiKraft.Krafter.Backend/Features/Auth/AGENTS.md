@@ -17,29 +17,11 @@
 - Refresh token? Use `RefreshToken` with `RefreshTokenRequest` and stored refresh token.
 - Google login? `StartGoogleLogin` and `CompleteGoogleCallback` use `GoogleOAuthFlow`; `ExternalAuth` redeems a one-use `GoogleAuthRequest` handoff and nonce. Provider code exchange is internal and requires the stored PKCE verifier.
 
-## 3. Code Templates
+## 3. Authentication checks
 
-### Refresh Token Validation
-```csharp
-UserRefreshToken? refreshToken = await applicationDbContext.UserRefreshTokens
-    .FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
-
-if (refreshToken is null ||
-    refreshToken.RefreshToken != request.RefreshToken ||
-    refreshToken.RefreshTokenExpiryTime <= DateTime.UtcNow)
-{
-    return Response<TokenResponse>.Unauthorized("Invalid or expired refresh token.");
-}
-```
-
-### External Auth: Ensure Basic Role
-```csharp
-ApplicationRole? basic = await roleManager.FindByNameAsync(RoleConstants.Basic);
-if (basic is null)
-{
-    return Response<TokenResponse>.NotFound("Basic Role Not Found.");
-}
-```
+- [RefreshToken.cs](RefreshToken.cs) reads the signed token to identify the account. Under the account lock, recheck the current session, then require the stored refresh credential to match the signed session ID, the submitted secret and an unexpired record. Use [UserRefreshToken.BelongsToSession](Common/UserRefreshToken.cs) for the session comparison.
+- [ExternalLogin.cs](ExternalLogin.cs) uses `AvailableBasicRoleAsync` when provisioning a Google account. A missing Basic role must return the same generic unauthorized response as other rejected sign-ins.
+- [RevokeSession.cs](RevokeSession.cs) expires only the refresh credential belonging to the signed session. A delayed logout must leave a later sign-in intact.
 
 ## 4. Checklist
 1. Use `ApiRoutes.Tokens` for token endpoints.
@@ -55,13 +37,13 @@ if (basic is null)
 ## 6. Evolution Triggers
 - Token service or JWT settings change.
 - External provider flow changes.
+- Refresh token storage schema changes.
 
 ## Google OAuth state
 - `GoogleOAuthFlow` validates the exact canonical origin against the tenant registry before consent and again at callback. Never relay provider codes or accept a DNS suffix as proof of tenant registration.
 - `AuthTransactionStore` uses global `TenantDbContext` orchestration state because the root callback precedes tenant restoration. Proof/tenant/expiry checks and the conditional SQL delete enforce one-use consumption across replicas. Do not replace them with cache get/remove or a process-local lock.
 - Protect verifier/handoff payloads with Data Protection purposes bound to purpose, tenant and row ID. Wrong proof or tenant must not consume a valid transaction. Replica key rings must be shared and persistent.
 - Restore the recorded tenant in a fresh service scope before resolving Identity/application data. The Google callback records the verified email, primary authentication time and existing account ID/version in a protected handoff. Only the originating browser’s nonce redemption may provision a new user with the Basic role, start an MFA challenge or rotate refresh credentials. Recheck existing account bindings under the account lock.
-- Refresh token storage schema changes.
 
 ## References (real code)
 - `src/AditiKraft.Krafter.Backend/Features/Auth/Login.cs`
