@@ -71,6 +71,12 @@
             <RadzenLabel Text="Authenticator or recovery code" Component="ManagementCode" />
             <RadzenTextBox Name="ManagementCode" @bind-Value="proof.Code" autocomplete="one-time-code" Style="width:100%" />
             <div class="rz-my-3"><RadzenCheckBox @bind-Value="proof.UseRecoveryCode" Name="ManagementRecovery" /><RadzenLabel Component="ManagementRecovery" Text="Use a recovery code" /></div>
+            @if (proof.UseRecoveryCode && status.RecoveryCodesRemaining == 1)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false" role="alert">
+                    Starting a replacement uses your last recovery code, even if you cancel. Have your new authenticator ready.
+                </RadzenAlert>
+            }
             <RadzenButton Text="Replace authenticator" Click="@BeginSetupAsync" IsBusy="busy" />
             <RadzenButton Text="Generate new recovery codes" Click="@RegenerateCodesAsync" Disabled="busy" class="rz-m-2" />
             <RadzenButton Text="Disable two-factor authentication" Click="@DisableAsync" Disabled="busy" ButtonStyle="ButtonStyle.Danger" />
@@ -140,7 +146,7 @@
     {
         status = null;
         error = null;
-        // Remove a canceled setup key from the page while the status request is pending.
+        // Remove the previous setup key from the page while the status request is pending.
         StateHasChanged();
         Response<TwoFactorStatusResponse> result = await AuthApiErrors.CallAsync(() => Api.StatusAsync());
         if (result.IsError)
@@ -229,7 +235,12 @@
         try
         {
             Response<RecoveryCodesResponse> result = await AuthApiErrors.CallAsync(() => Api.ConfirmAsync(confirmation));
-            if (result.IsError)
+            if (result.IsError && result.StatusCode == 401)
+            {
+                await EndSetupAsync();
+                error ??= result.Message ?? "Setup expired. Begin setup again.";
+            }
+            else if (result.IsError)
             {
                 error = result.Message;
             }
@@ -338,17 +349,24 @@
                 return;
             }
 
-            setup = null;
-            confirmation.Code = string.Empty;
-            confirmation.ChallengeId = string.Empty;
-            // A recovery code used to start replacement has already been consumed.
-            await LoadStatusAsync();
+            await EndSetupAsync();
         }
         finally
         {
             busy = false;
         }
     }
+
+    private async Task EndSetupAsync()
+    {
+        setup = null;
+        confirmation.Code = string.Empty;
+        confirmation.ChallengeId = string.Empty;
+        proof.UseRecoveryCode = false;
+        // A recovery code used to start replacement stays consumed after cancellation or expiry.
+        await LoadStatusAsync();
+    }
+
     private void ClearProof()
     {
         proof.Password = string.Empty;

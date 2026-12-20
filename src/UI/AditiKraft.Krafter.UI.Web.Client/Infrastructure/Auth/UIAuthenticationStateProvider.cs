@@ -38,20 +38,24 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
             userInfo is not null)
         {
             _isInitialLoad = false;
-            var claimsPrincipal = new ClaimsPrincipal(CreateIdentityFromUserInfo(userInfo));
-
-            // Sync tokens from server-side cookies to WebAssembly storage
-            CurrentSessionStatus status = await _tokenService.CheckCurrentSessionAsync();
+            var (status, tokens) = await _tokenService.SynchronizeSessionAsync();
             if (status == CurrentSessionStatus.Rejected)
             {
                 return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
             }
 
-            if (status != CurrentSessionStatus.Superseded)
+            if (status == CurrentSessionStatus.Unavailable)
             {
-                return new AuthenticationState(claimsPrincipal);
+                return new AuthenticationState(new ClaimsPrincipal(CreateIdentityFromUserInfo(userInfo)));
             }
-            // Another tab finished signing in during hydration. Read the active browser identity below.
+
+            // Another tab may have signed in since prerendering. Use claims and permissions from
+            // the same synchronized response, or read the active browser identity if it was superseded.
+            if (tokens is not null && !AuthTokenService.NeedsRefresh(tokens.Token) &&
+                await _localStorage.GetCachedAuthTokenAsync() == tokens.Token)
+            {
+                return CreateTokenState(tokens.Token, tokens.Permissions);
+            }
         }
 
         long sessionVersion = _tokenService.SessionVersion;
@@ -63,10 +67,11 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
 
         if (AuthTokenService.NeedsRefresh(cachedToken))
         {
-            bool refreshResult = await _authenticationService.RefreshAsync();
+            CurrentSessionStatus refresh = await _tokenService.RefreshStatusAsync();
             // Let the login form or Google handoff finish before considering any session cleanup.
             // A different tab may already have replaced the shared credentials.
-            if (!refreshResult && !IsLoginPage() && await _localStorage.GetCachedAuthTokenAsync() == cachedToken)
+            if (refresh == CurrentSessionStatus.Rejected && !IsLoginPage() &&
+                await _localStorage.GetCachedAuthTokenAsync() == cachedToken)
             {
                 await _authenticationService.LogoutAsync("AuthenticationService Refresh Token 116", sessionVersion);
             }
@@ -74,7 +79,7 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
             string? newCachedToken = await _localStorage.GetCachedAuthTokenAsync();
             // A newer completed sign-in can supersede the failed check. Read it once; an unchanged
             // expired session or a pending sign-in must not trigger an endless refresh/cleanup loop.
-            if (string.IsNullOrWhiteSpace(newCachedToken) || (!refreshResult && AuthTokenService.NeedsRefresh(newCachedToken)))
+            if (string.IsNullOrWhiteSpace(newCachedToken) || (refresh != CurrentSessionStatus.Valid && AuthTokenService.NeedsRefresh(newCachedToken)))
             {
                 return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
             }
@@ -82,11 +87,15 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
             cachedToken = newCachedToken;
         }
 
-        var claimsIdentity = new ClaimsIdentity(GetClaimsFromJwt(cachedToken), "jwt");
+        return CreateTokenState(cachedToken, await _localStorage.GetCachedPermissionsAsync());
+    }
 
-        if (await _localStorage.GetCachedPermissionsAsync() is List<string> cachedPermissions)
+    private AuthenticationState CreateTokenState(string token, ICollection<string>? permissions)
+    {
+        var claimsIdentity = new ClaimsIdentity(GetClaimsFromJwt(token), "jwt");
+        if (permissions is not null)
         {
-            claimsIdentity.AddClaims(cachedPermissions.Select(p => new Claim(AppClaimTypes.Permission, p)));
+            claimsIdentity.AddClaims(permissions.Select(p => new Claim(AppClaimTypes.Permission, p)));
         }
 
         return new AuthenticationState(new ClaimsPrincipal(claimsIdentity));

@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
+using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
@@ -15,6 +17,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -167,13 +170,43 @@ public sealed class AuthenticationCredentialOrderingTests
     }
 
     [Theory]
+    [InlineData(400)]
+    [InlineData(401)]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task OnlyATerminalVerificationFailureEndsTheChallengeAndLeavesTheOriginalSessionIntact(int status)
+    {
+        await using var session = await BrowserSession.StartAsync();
+        await session.PrepareAsync("mfa");
+        session.Backend.VerificationResponse = Response<TokenResponse>.CustomError("Verification failed.", status);
+
+        Assert.False(await session.Authentication.VerifyTwoFactorAsync("test-code", false).WaitAsync(Timeout));
+
+        if (status == 401)
+        {
+            Assert.Null(session.Authentication.PendingChallenge);
+            Assert.Contains("Start sign-in again", session.Authentication.ErrorMessage);
+        }
+        else
+        {
+            Assert.Equal("account-b-challenge", session.Authentication.PendingChallenge?.Id);
+            Assert.Equal("Verification failed.", session.Authentication.ErrorMessage);
+        }
+        Assert.Equal(0, session.Store.Saves);
+        Assert.Equal(0, session.Api.LogoutCalls);
+        Assert.Equal(session.Original.Token, await session.Store.GetCachedAuthTokenAsync());
+        Assert.Equal(session.Original.Token, session.Cookie(StorageConstants.Local.AuthToken));
+        Assert.Null(session.Navigation.Target);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task QueuedSignInPreservesFlowStateUntilItsExchangeRunsAndNeverPersistsPendingOrFailedResponses(bool fail)
     {
         await using var session = await BrowserSession.StartAsync();
         await session.PrepareAsync("mfa");
-        session.Backend.VerificationResponse = Response<TokenResponse>.Unauthorized("Check your verification code.");
+        session.Backend.VerificationResponse = Response<TokenResponse>.BadRequest("Check your verification code.");
         Assert.False(await session.Authentication.VerifyTwoFactorAsync("test-invalid-proof", false));
         TwoFactorChallengeResponse? originalChallenge = session.Authentication.PendingChallenge;
         session.Backend.PrimaryResponse = fail
@@ -266,6 +299,36 @@ public sealed class AuthenticationCredentialOrderingTests
     }
 
     [Theory]
+    [InlineData(503)]
+    [InlineData(429)]
+    [InlineData(200)]
+    public async Task ProviderCanRetryRefreshAfterAnOutageOrIncompleteResponse(int status)
+    {
+        await using var session = await BrowserSession.StartAsync();
+        session.Backend.RefreshResponse = status == 200
+            ? Response<TokenResponse>.Success(session.Backend.RefreshedAccountA with { RefreshToken = "" })
+            : Response<TokenResponse>.CustomError("Unavailable.", status);
+        UIAuthenticationStateProvider provider = CreateProvider(session);
+
+        AuthenticationState state = await provider.GetAuthenticationStateAsync().WaitAsync(Timeout);
+
+        Assert.False(state.User.Identity?.IsAuthenticated);
+        Assert.Equal(0, session.Api.LogoutCalls);
+        Assert.Equal(0, session.Store.Saves);
+        Assert.Equal(session.Original.Token, await session.Store.GetCachedAuthTokenAsync());
+        Assert.Equal(session.Original.RefreshToken, await session.Store.GetCachedRefreshTokenAsync());
+        Assert.Equal(session.Original.Token, session.Cookie(StorageConstants.Local.AuthToken));
+        Assert.Equal(session.Original.RefreshToken, session.Cookie(StorageConstants.Local.RefreshToken));
+        Assert.Null(session.Navigation.Target);
+
+        session.Backend.RefreshResponse = null;
+        AuthenticationState retried = await provider.GetAuthenticationStateAsync().WaitAsync(Timeout);
+        Assert.Equal("account-a", retried.User.FindFirst("sub")?.Value);
+        Assert.Equal(2, session.Api.RefreshCalls);
+        Assert.Equal(session.Backend.RefreshedAccountA.Token, await session.Store.GetCachedAuthTokenAsync());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ProviderFailureCleansAnUnchangedSessionButPreservesAnExistingPendingChallenge(bool pending)
@@ -274,7 +337,7 @@ public sealed class AuthenticationCredentialOrderingTests
         if (pending)
         {
             await session.PrepareAsync("mfa");
-            session.Backend.VerificationResponse = Response<TokenResponse>.Unauthorized("Check your verification code.");
+            session.Backend.VerificationResponse = Response<TokenResponse>.BadRequest("Check your verification code.");
             Assert.False(await session.Authentication.VerifyTwoFactorAsync("test-invalid-proof", false));
         }
         session.Backend.RefreshResponse = Response<TokenResponse>.Unauthorized("Old session expired.");
@@ -424,6 +487,57 @@ public sealed class AuthenticationCredentialOrderingTests
         Assert.Equal(expected, await session.Store.GetCachedAuthTokenAsync());
         Assert.Equal(expected, session.Cookie(StorageConstants.Local.AuthToken));
         Assert.Null(session.Navigation.Target);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HydrationUsesTheCurrentAccountAndItsOwnPermissionsWhenAnotherTabSignsIn(bool duringCheck)
+    {
+        await using var session = await BrowserSession.StartAsync();
+        session.Backend.AccountB.Permissions.Add("Permissions.Users.View");
+        var manager = new ComponentStatePersistenceManager(NullLogger<ComponentStatePersistenceManager>.Instance);
+        await manager.RestoreStateAsync(new PrerenderedState(new UserInfo
+        {
+            Id = "account-a",
+            Permissions = ["Permissions.Users.Delete"]
+        }));
+        var provider = new UIAuthenticationStateProvider(session.Tokens, session.Store, session.Authentication,
+            manager.State, session.Navigation);
+        if (duringCheck) session.Backend.HeldPath = "/api/tokens/current";
+        else session.Backend.CurrentResponse = session.Backend.AccountB;
+
+        Task<AuthenticationState> check = provider.GetAuthenticationStateAsync();
+        if (duringCheck)
+        {
+            await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
+            try
+            {
+                await SignInFromAnotherTabAsync(session);
+            }
+            finally
+            {
+                session.Backend.ReleaseHeldRequest.TrySetResult();
+            }
+        }
+
+        ClaimsPrincipal user = (await check.WaitAsync(Timeout)).User;
+        Assert.Equal("account-b", user.FindFirst("sub")?.Value);
+        Assert.True(user.HasClaim(AppClaimTypes.Permission, "Permissions.Users.View"));
+        Assert.False(user.HasClaim(AppClaimTypes.Permission, "Permissions.Users.Delete"));
+        Assert.Equal(session.Backend.AccountB.Token, await session.Store.GetCachedAuthTokenAsync());
+        Assert.Equal(0, session.Api.LogoutCalls);
+    }
+
+    private sealed class PrerenderedState(UserInfo user) : IPersistentComponentStateStore
+    {
+        public Task<IDictionary<string, byte[]>> GetPersistedStateAsync() =>
+            Task.FromResult<IDictionary<string, byte[]>>(new Dictionary<string, byte[]>
+            {
+                [nameof(UserInfo)] = JsonSerializer.SerializeToUtf8Bytes(user)
+            });
+
+        public Task PersistStateAsync(IReadOnlyDictionary<string, byte[]> state) => throw new NotSupportedException();
     }
 
     private static async Task SignInFromAnotherTabAsync(BrowserSession session)
@@ -660,6 +774,11 @@ public sealed class AuthenticationCredentialOrderingTests
                     backend.HeldSignInEntered.TrySetResult();
                     await backend.ReleaseHeldSignIn.Task.WaitAsync(context.RequestAborted);
                 }
+                if (context.Request.Path == "/api/tokens/current" && backend.CurrentResponse is { } current)
+                {
+                    await context.Response.WriteAsJsonAsync(Response<TokenResponse>.Success(current));
+                    return;
+                }
                 if (context.Request.Path == "/api/tokens/current" && backend.CurrentErrorStatus is int status)
                 {
                     context.Response.StatusCode = status;
@@ -723,6 +842,7 @@ public sealed class AuthenticationCredentialOrderingTests
         public string? HeldPath { get; set; }
         public string? HeldSignInPath { get; set; }
         public int? CurrentErrorStatus { get; set; }
+        public TokenResponse? CurrentResponse { get; set; }
         public TaskCompletionSource HeldRequestEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseHeldRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource HeldSignInEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

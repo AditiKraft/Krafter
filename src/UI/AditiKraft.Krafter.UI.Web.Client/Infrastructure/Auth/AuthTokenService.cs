@@ -36,13 +36,13 @@ public sealed class AuthTokenService(
         }
     }
 
-    public Task<bool> RefreshAsync(CancellationToken cancellationToken = default) =>
-        RefreshAsync(cancellationToken, finishRotation: false);
+    public async Task<bool> RefreshAsync(CancellationToken cancellationToken = default) =>
+        await RefreshStatusAsync(cancellationToken) == CurrentSessionStatus.Valid;
 
-    public Task<bool> RefreshForRealtimeAsync(CancellationToken connectionCancellation) =>
-        RefreshAsync(connectionCancellation, finishRotation: true).WaitAsync(connectionCancellation);
+    public async Task<bool> RefreshForRealtimeAsync(CancellationToken connectionCancellation) =>
+        await RefreshStatusAsync(connectionCancellation, finishRotation: true).WaitAsync(connectionCancellation) == CurrentSessionStatus.Valid;
 
-    private Task<bool> RefreshAsync(CancellationToken cancellationToken, bool finishRotation) =>
+    internal Task<CurrentSessionStatus> RefreshStatusAsync(CancellationToken cancellationToken = default, bool finishRotation = false) =>
         coordinator.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -51,14 +51,14 @@ public sealed class AuthTokenService(
             cancellationToken.ThrowIfCancellationRequested();
             if (!NeedsRefresh(token))
             {
-                return true;
+                return CurrentSessionStatus.Valid;
             }
 
             string? refreshToken = await storage.GetCachedRefreshTokenAsync().AsTask().WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(refreshToken))
             {
-                return false;
+                return CurrentSessionStatus.Rejected;
             }
 
             var request = new RefreshTokenRequest { Token = token, RefreshToken = refreshToken };
@@ -69,14 +69,18 @@ public sealed class AuthTokenService(
             Response<TokenResponse> response = await apiService.RefreshTokenAsync(request, exchangeCancellation)
                 .WaitAsync(exchangeCancellation);
             exchangeCancellation.ThrowIfCancellationRequested();
-            return await SaveTokensAsync(response);
+            if (response is { IsError: true, StatusCode: 401 }) return CurrentSessionStatus.Rejected;
+            return await SaveTokensAsync(response) ? CurrentSessionStatus.Valid : CurrentSessionStatus.Unavailable;
         }, cancellationToken);
 
     public async Task<bool> SynchronizeFromServerAsync(CancellationToken cancellationToken = default) =>
         await CheckCurrentSessionAsync(cancellationToken) == CurrentSessionStatus.Valid;
 
-    internal Task<CurrentSessionStatus> CheckCurrentSessionAsync(CancellationToken cancellationToken = default) =>
-        coordinator.ExecuteAsync(async () =>
+    internal async Task<CurrentSessionStatus> CheckCurrentSessionAsync(CancellationToken cancellationToken = default) =>
+        (await SynchronizeSessionAsync(cancellationToken)).Status;
+
+    internal Task<(CurrentSessionStatus Status, TokenResponse? Tokens)> SynchronizeSessionAsync(CancellationToken cancellationToken = default) =>
+        coordinator.ExecuteAsync<(CurrentSessionStatus, TokenResponse?)>(async () =>
         {
             string? previous = await storage.GetCachedAuthTokenAsync();
             long version = SessionVersion;
@@ -84,19 +88,19 @@ public sealed class AuthTokenService(
             if (await storage.GetCachedAuthTokenAsync() != previous ||
                 (response?.IsError == true && SessionVersion != version))
             {
-                return CurrentSessionStatus.Superseded;
+                return (CurrentSessionStatus.Superseded, null);
             }
 
             if (response is { IsError: true, StatusCode: 401 })
             {
                 rejectedToken = previous;
                 if (previous is not null) CurrentSessionRejected?.Invoke();
-                return CurrentSessionStatus.Rejected;
+                return (CurrentSessionStatus.Rejected, null);
             }
 
-            if (!await SaveTokensAsync(response)) return CurrentSessionStatus.Unavailable;
+            if (!await SaveTokensAsync(response)) return (CurrentSessionStatus.Unavailable, null);
             rejectedToken = null;
-            return CurrentSessionStatus.Valid;
+            return (CurrentSessionStatus.Valid, response?.Data);
         }, cancellationToken);
 
     private async Task<bool> SaveTokensAsync(Response<TokenResponse>? response)

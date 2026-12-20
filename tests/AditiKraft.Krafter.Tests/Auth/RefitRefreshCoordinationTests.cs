@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using AditiKraft.Krafter.UI.Web.Client.Features.Auth;
 using AditiKraft.Krafter.UI.Web.Client.Features.Roles;
 using AditiKraft.Krafter.UI.Web.Client.Features.Users;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -13,6 +15,7 @@ using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Services;
 using AditiKraft.Krafter.UI.Web.Client;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AditiKraft.Krafter.Tests.Auth;
 
@@ -76,6 +79,66 @@ public sealed class RefitRefreshCoordinationTests
         Assert.Equal(2, sentTokens.Count);
         Assert.All(sentTokens, token => Assert.Equal(freshTokens.Token, token));
         Assert.Equal(freshTokens.RefreshToken, storage.Tokens.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MfaRefreshesBeforeSendingButOnlyRetriesStatusReadsAsync(bool mutation)
+    {
+        var storage = new TokenStorage(TokenTestData.Create(expired: true));
+        TokenResponse refreshed = TokenTestData.Create();
+        var api = new BlockingAuthApi(refreshed);
+        api.AllowRefresh.TrySetResult();
+        using var coordinator = new TokenRefreshCoordinator();
+        var tokens = new AuthTokenService(api, storage, coordinator);
+        var authentication = new ForwardingAuthenticationService(tokens, new RefreshObservations());
+        var transport = new SessionChangeTransport(storage);
+        using var client = new HttpClient(new RefitAuthHandler(storage, authentication, NullLogger<RefitAuthHandler>.Instance)
+        {
+            InnerHandler = transport
+        }) { BaseAddress = new Uri("https://ui.example") };
+        ITwoFactorApi twoFactor = Refit.RestService.For<ITwoFactorApi>(client);
+
+        if (mutation)
+        {
+            Response result = await AuthApiErrors.CallAsync(() => twoFactor.DisableAsync(new() { Code = "012345" }));
+            Assert.Equal(401, result.StatusCode);
+            Assert.Equal(refreshed.Token, Assert.Single(transport.SentTokens));
+        }
+        else
+        {
+            var result = await twoFactor.StatusAsync();
+            Assert.False(result.IsError);
+            Assert.Equal(new string?[] { refreshed.Token, transport.Replacement.Token }, transport.SentTokens);
+        }
+        Assert.Equal(1, api.RefreshCount);
+    }
+
+    private sealed class SessionChangeTransport(TokenStorage storage) : HttpMessageHandler
+    {
+        public List<string?> SentTokens { get; } = [];
+        public TokenResponse Replacement { get; } = TokenTestData.Create("another-account");
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            SentTokens.Add(request.Headers.Authorization?.Parameter);
+            if (SentTokens.Count == 1)
+            {
+                await storage.CacheAuthTokens(Replacement);
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    RequestMessage = request,
+                    Content = JsonContent.Create(Response.Unauthorized("Verification failed."))
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = JsonContent.Create(Response<TwoFactorStatusResponse>.Success(new(true, 1, true)))
+            };
+        }
     }
 
     private sealed class RefreshObservations

@@ -159,10 +159,58 @@ public sealed class MfaSettingsNavigationTests
             Assert.DoesNotContain("Recovery codes remaining: 1", page.Root.ToHtmlString());
             Assert.DoesNotContain("Scan with your authenticator", page.Root.ToHtmlString());
             Assert.Empty(page.TextBox("ManagementCode").Value);
+            Assert.False(page.CheckBox("ManagementRecovery").Value);
             Assert.False(page.Button("Replace authenticator").IsBusy);
             return Task.CompletedTask;
         });
         Assert.True(await page.CanNavigateAsync());
+    }
+
+    [Theory]
+    [InlineData(401, "Setup expired. Begin setup again.")]
+    [InlineData(400, "Invalid code. Check your authenticator and try again.")]
+    [InlineData(503, "Unable to reach the server. Please try again.")]
+    public async Task ConfirmationClearsOnlyAnUnusableSetupAsync(int status, string message)
+    {
+        await using var page = new SettingsPage(enabled: true);
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            await page.TextBox("ManagementCode").ValueChanged.InvokeAsync("test-final-recovery-code");
+            await page.CheckBox("ManagementRecovery").ValueChanged.InvokeAsync(true);
+            Assert.Contains("uses your last recovery code, even if you cancel", page.Root.ToHtmlString());
+        });
+        await page.ClickAsync("Replace authenticator");
+        page.Api.SecretResponse = () => Task.FromResult(Response<RecoveryCodesResponse>.CustomError(message, status));
+        TwoFactorRequest request = page.Form.Data;
+        request.Code = "012345";
+        await page.RunAsync(() => page.Form.Submit.InvokeAsync(request));
+
+        Assert.Empty(request.Code);
+        Assert.Empty(page.Api.CancellationIds);
+        Assert.True(await page.CanNavigateAsync());
+        await page.RunAsync(() =>
+        {
+            string html = page.Root.ToHtmlString();
+            Assert.Contains(message, html);
+            if (status == 401)
+            {
+                Assert.Empty(request.ChallengeId);
+                Assert.Equal(1, page.Api.StatusCount);
+                Assert.Contains("Recovery codes remaining: 0", html);
+                Assert.DoesNotContain("test-key", html);
+                Assert.DoesNotContain("Scan with your authenticator", html);
+                Assert.False(page.CheckBox("ManagementRecovery").Value);
+            }
+            else
+            {
+                Assert.Equal("test-enrollment", request.ChallengeId);
+                Assert.Equal(0, page.Api.StatusCount);
+                Assert.Contains("test-key", html);
+                Assert.False(page.Button("Verify and enable").IsBusy);
+            }
+            return Task.CompletedTask;
+        });
     }
 
     [Fact]

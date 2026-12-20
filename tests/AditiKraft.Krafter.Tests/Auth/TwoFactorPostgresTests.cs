@@ -88,6 +88,55 @@ public sealed class TwoFactorPostgresTests
     private static MfaHarness CreateHarness() => new(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES")!);
 
     [PostgresMfaFact]
+    public async Task PasswordLoginRechecksTheAddressAfterWaitingForTheAccountLockAsync()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES")!)
+        {
+            ApplicationName = "krafter-mfa-rename-" + Guid.NewGuid().ToString("N")
+        };
+        using var harness = new MfaHarness(connectionString.ConnectionString);
+        string tenantId = Guid.NewGuid().ToString();
+        using MfaScope holder = harness.Scope(tenantId);
+        await holder.Db.Database.MigrateAsync();
+        var user = await holder.AddUserAsync();
+        await using var transaction = await holder.Db.Database.BeginTransactionAsync();
+        string lockKey = $"mfa:{tenantId}:{user.Id}";
+        await holder.Db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))");
+        using MfaScope waiting = harness.Scope(tenantId);
+        var login = waiting.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+        await WaitForAccountLockAsync(connectionString);
+
+        // The first lookup has succeeded, but the queued request has not reloaded the account yet.
+        user.Email = user.UserName = "renamed@example.com";
+        Assert.True((await holder.Users.UpdateAsync(user)).Succeeded);
+        await transaction.CommitAsync();
+        Assert.Equal(401, (await login.WaitAsync(TimeSpan.FromSeconds(10))).StatusCode);
+
+        using MfaScope check = harness.Scope(tenantId);
+        Assert.Equal(0, (await check.Db.Users.SingleAsync()).AccessFailedCount);
+        Assert.False(await check.Db.UserRefreshTokens.AnyAsync(token => token.UserId == user.Id));
+        var retry = MfaHarness.PasswordRequest();
+        retry.Email = " RENAMED@example.com ";
+        Assert.False((await check.Mfa.PasswordLoginAsync(retry, "test")).IsError);
+    }
+
+    private static async Task WaitForAccountLockAsync(NpgsqlConnectionStringBuilder connectionString)
+    {
+        await using var observer = new NpgsqlConnection(connectionString.ConnectionString);
+        await observer.OpenAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var command = new NpgsqlCommand("""
+            SELECT EXISTS (SELECT FROM pg_stat_activity
+            WHERE application_name = @name AND wait_event_type = 'Lock' AND wait_event = 'advisory')
+            """, observer);
+        command.Parameters.AddWithValue("name", connectionString.ApplicationName);
+        while (!(bool)(await command.ExecuteScalarAsync(deadline.Token))!)
+        {
+            await Task.Delay(25, deadline.Token);
+        }
+    }
+
+    [PostgresMfaFact]
     public async Task CancelingAnAdvisoryLockWaitDoesNotConsumeProofAndAllowsRetryAsync()
     {
         var connectionString = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES")!)
@@ -109,18 +158,7 @@ public sealed class TwoFactorPostgresTests
         using MfaScope waiting = harness.Scope(tenantId);
         using var cancellation = new CancellationTokenSource();
         Task canceled = waiting.Mfa.CompleteLoginAsync(proof, "test", cancellation.Token);
-        await using var observer = new NpgsqlConnection(connectionString.ConnectionString);
-        await observer.OpenAsync();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var command = new NpgsqlCommand("""
-            SELECT EXISTS (SELECT FROM pg_stat_activity
-            WHERE application_name = @name AND wait_event_type = 'Lock' AND wait_event = 'advisory')
-            """, observer);
-        command.Parameters.AddWithValue("name", connectionString.ApplicationName);
-        while (!(bool)(await command.ExecuteScalarAsync(deadline.Token))!)
-        {
-            await Task.Delay(25, deadline.Token);
-        }
+        await WaitForAccountLockAsync(connectionString);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled.WaitAsync(TimeSpan.FromSeconds(5)));
         using MfaScope check = harness.Scope(tenantId);

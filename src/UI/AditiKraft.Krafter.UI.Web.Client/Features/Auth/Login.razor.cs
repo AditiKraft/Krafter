@@ -156,12 +156,18 @@ public partial class Login(
             if (await authenticationService.VerifyTwoFactorAsync(verification.Code, verification.UseRecoveryCode))
                 navigationManager.NavigateTo(SafeReturnUrl());
         }
-        finally { verification.Code = string.Empty; isBusy = false; }
+        finally
+        {
+            verification.Code = string.Empty;
+            if (authenticationService.PendingChallenge is null) verification.UseRecoveryCode = false;
+            isBusy = false;
+        }
     }
 
     private void CancelVerification()
     {
         verification.Code = string.Empty;
+        verification.UseRecoveryCode = false;
         authenticationService.CancelTwoFactor();
     }
 
