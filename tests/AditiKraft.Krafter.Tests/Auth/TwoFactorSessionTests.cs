@@ -24,7 +24,7 @@ public sealed class TwoFactorSessionTests
         var second = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test");
         var handler = RefreshHandler(scope);
         var revoke = new RevokeSession.Handler(scope.Db, scope.Services.GetRequiredService<ITenantGetterService>(),
-            Options.Create(Settings()));
+            Options.Create(Settings()), harness.Clock);
 
         var mixed = await handler.RefreshTokenAsync(new() { Token = first.Token, RefreshToken = second.RefreshToken },
             "test", CancellationToken.None);
@@ -37,7 +37,9 @@ public sealed class TwoFactorSessionTests
 
         await revoke.RevokeAsync(second.Token, default);
         await revoke.RevokeAsync(second.Token, default);
-        Assert.Empty(await scope.Db.UserRefreshTokens.ToListAsync());
+        var revoked = await scope.Db.UserRefreshTokens.AsNoTracking().SingleAsync();
+        Assert.Null(revoked.RefreshToken);
+        Assert.Equal(harness.Clock.GetUtcNow().UtcDateTime, revoked.RefreshTokenExpiryTime);
         var afterLogout = await handler.RefreshTokenAsync(new()
             { Token = rotated.Data!.Token, RefreshToken = rotated.Data.RefreshToken }, "test", default);
         Assert.Equal(401, afterLogout.StatusCode);

@@ -659,11 +659,7 @@ public sealed class TwoFactorService(
             c.ProtectedKey = null;
         }
         UserRefreshToken? refresh = await db.UserRefreshTokens.SingleOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
-        if (refresh is not null)
-        {
-            refresh.RefreshToken = null;
-            refresh.RefreshTokenExpiryTime = Now.UtcDateTime;
-        }
+        refresh?.Revoke(Now.UtcDateTime);
     }
 
     private IDataProtector Protector(string userId) => protection.CreateProtector("Krafter.Totp.v1", TenantId, userId);
