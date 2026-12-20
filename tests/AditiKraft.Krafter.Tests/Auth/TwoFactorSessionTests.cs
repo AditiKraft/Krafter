@@ -20,8 +20,8 @@ public sealed class TwoFactorSessionTests
         using var harness = new MfaHarness();
         using MfaScope scope = harness.Scope();
         var user = await scope.AddUserAsync();
-        var first = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test", method: "google", googleVerifiedEmail: user.Email);
-        var second = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test");
+        var first = await scope.Tokens.IssueAsync(user, "test", harness.Authentication("google", user.Email));
+        var second = await scope.Tokens.IssueAsync(user, "test", harness.Authentication());
         var handler = RefreshHandler(scope);
         var revoke = new RevokeSession.Handler(scope.Db, scope.Services.GetRequiredService<ITenantGetterService>(),
             Options.Create(Settings()), harness.Clock);
@@ -75,7 +75,7 @@ public sealed class TwoFactorSessionTests
         first.UserName = first.Email;
         Assert.True((await scope.Users.UpdateAsync(first)).Succeeded);
         var second = await scope.AddUserAsync();
-        TokenResponse secondTokens = await scope.Tokens.GenerateTokensAndUpdateUser(second, "test");
+        TokenResponse secondTokens = await scope.Tokens.IssueAsync(second, "test", harness.Authentication());
         var handler = RefreshHandler(scope);
         var response = await handler.RefreshTokenAsync(new() { Token = original.Token, RefreshToken = secondTokens.RefreshToken }, "test", CancellationToken.None);
         Assert.True(response.IsError);
@@ -91,7 +91,7 @@ public sealed class TwoFactorSessionTests
         Assert.True((await scope.Users.RemovePasswordAsync(user)).Succeeded);
         long originalTime = harness.Clock.GetUtcNow().ToUnixTimeSeconds();
         string verifiedEmail = user.Email!;
-        var token = await scope.Tokens.GenerateTokensAndUpdateUser(user, "test", originalTime, "google", googleVerifiedEmail: verifiedEmail);
+        var token = await scope.Tokens.IssueAsync(user, "test", harness.Authentication("google", verifiedEmail));
         Assert.True((await scope.Users.SetEmailAsync(user, "changed@example.com")).Succeeded);
         harness.Clock.Advance(TimeSpan.FromMinutes(6));
         var handler = RefreshHandler(scope);
@@ -199,7 +199,7 @@ public sealed class TwoFactorSessionTests
     }
 
     private static RefreshToken.Handler RefreshHandler(MfaScope scope) => new(
-        scope.Users, scope.Db, scope.Tokens, Options.Create(Settings()), scope.Sessions,
+        scope.Db, scope.Tokens, Options.Create(Settings()), scope.Sessions,
         scope.Services.GetRequiredService<ITenantGetterService>());
 
     private static JwtSettings Settings() => new()

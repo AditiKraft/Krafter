@@ -26,6 +26,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using Refit;
+using IAuthenticationService = AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth.IAuthenticationService;
 using AuthenticationService = AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth.AuthenticationService;
 
 namespace AditiKraft.Krafter.Tests.Auth;
@@ -46,7 +47,7 @@ public sealed class AuthenticationCredentialOrderingTests
         var refreshing = new AuthTokenService(session.Api, session.Store, first);
         var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, second),
             second, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
-            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Observer);
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), NullLogger<AuthenticationService>.Instance);
         session.Backend.HeldPath = "/api/tokens/refresh";
         Task<bool> refresh = refreshing.RefreshAsync();
         await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
@@ -339,7 +340,8 @@ public sealed class AuthenticationCredentialOrderingTests
         session.Backend.RefreshResponse = Response<TokenResponse>.Unauthorized("Old session expired.");
         session.Backend.HeldPath = "/api/tokens/refresh";
         session.Backend.HeldSignInPath = SignInPath(flow);
-        UIAuthenticationStateProvider provider = CreateProvider(session);
+        var observer = new LogoutObserver(session.Authentication);
+        UIAuthenticationStateProvider provider = CreateProvider(session, authentication: observer);
         Task<AuthenticationState> oldState = provider.GetAuthenticationStateAsync();
         await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
         Task<bool> signIn = session.SignInAsync(flow);
@@ -348,7 +350,7 @@ public sealed class AuthenticationCredentialOrderingTests
         {
             await session.Backend.HeldSignInEntered.Task.WaitAsync(Timeout);
             // The actual provider has requested cleanup while the new exchange owns the coordinator.
-            await session.Observer.AutomaticLogoutRequested.Task.WaitAsync(Timeout);
+            await observer.AutomaticLogoutRequested.Task.WaitAsync(Timeout);
         }
         finally
         {
@@ -613,7 +615,7 @@ public sealed class AuthenticationCredentialOrderingTests
         using var otherCoordinator = new TokenRefreshCoordinator();
         var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, otherCoordinator),
             otherCoordinator, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
-            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Observer);
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), NullLogger<AuthenticationService>.Instance);
         Assert.True(await otherTab.LoginAsync(new TokenRequest()).WaitAsync(Timeout));
     }
 
@@ -762,9 +764,10 @@ public sealed class AuthenticationCredentialOrderingTests
         _ => "/api/tokens"
     };
 
-    private static UIAuthenticationStateProvider CreateProvider(BrowserSession session, NavigationManager? navigation = null)
+    private static UIAuthenticationStateProvider CreateProvider(BrowserSession session, NavigationManager? navigation = null,
+        IAuthenticationService? authentication = null)
     {
-        var provider = new UIAuthenticationStateProvider(session.Tokens, session.Store, session.Authentication, null!, navigation ?? session.Navigation);
+        var provider = new UIAuthenticationStateProvider(session.Tokens, session.Store, authentication ?? session.Authentication, null!, navigation ?? session.Navigation);
         typeof(UIAuthenticationStateProvider).GetField("_isInitialLoad", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(provider, false);
         return provider;
@@ -786,7 +789,6 @@ public sealed class AuthenticationCredentialOrderingTests
         public LayoutService Layout { get; } = new();
         public Navigation Navigation { get; } = new();
         public AccountSecurityNavigationGuard SecurityGuard { get; } = new();
-        public LogoutObserver Observer { get; } = new();
         public AuthenticationService Authentication { get; }
 
         private BrowserSession(WebApplication app, HttpClient backendClient, Backend backend, TokenResponse original, string formFactor)
@@ -805,7 +807,7 @@ public sealed class AuthenticationCredentialOrderingTests
             Store = new Storage(original);
             Tokens = new AuthTokenService(Api, Store, Coordinator);
             Authentication = new AuthenticationService(Api, Tokens, Coordinator, Layout, Store, Navigation,
-                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, Observer);
+                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, NullLogger<AuthenticationService>.Instance);
         }
 
         public static async Task<BrowserSession> StartAsync(string formFactor = "WebAssembly")
@@ -947,7 +949,7 @@ public sealed class AuthenticationCredentialOrderingTests
         public int SignInCalls => PrimaryCalls + ExternalCalls + VerificationCalls;
         public Task<Response<LoginResponse>> CreateTokenAsync(TokenRequest request, CancellationToken cancellation)
         { PrimaryCalls++; return inner.CreateTokenAsync(request, cancellation); }
-        public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation)
+        public Task<Response<LoginResponse>> ExternalAuthAsync(GoogleAuthRequest request, CancellationToken cancellation)
         { ExternalCalls++; return inner.ExternalAuthAsync(request, cancellation); }
         public Task<Response<TokenResponse>> CompleteTwoFactorAsync(TwoFactorRequest request, CancellationToken cancellation)
         { VerificationCalls++; return inner.CompleteTwoFactorAsync(request, cancellation); }
@@ -999,18 +1001,27 @@ public sealed class AuthenticationCredentialOrderingTests
         public string GetPlatform() => value;
     }
 
-    private sealed class LogoutObserver : ILogger<AuthenticationService>
+    private sealed class LogoutObserver(IAuthenticationService inner) : IAuthenticationService
     {
         public TaskCompletionSource AutomaticLogoutRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel level) => true;
-        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+
+        public Task<bool> LogoutAsync(string methodName, long? expectedSessionVersion = null)
         {
-            if (state is IEnumerable<KeyValuePair<string, object?>> values && values.Any(value =>
-                value.Key == "MethodName" && value.Value is "AuthenticationService Refresh Token 116" or "Session no longer valid"))
-            {
-                AutomaticLogoutRequested.TrySetResult();
-            }
+            if (expectedSessionVersion.HasValue) AutomaticLogoutRequested.TrySetResult();
+            return inner.LogoutAsync(methodName, expectedSessionVersion);
         }
+
+        public event Action<string?>? LoginChange
+        {
+            add => inner.LoginChange += value;
+            remove => inner.LoginChange -= value;
+        }
+
+        public TwoFactorChallengeResponse? PendingChallenge => inner.PendingChallenge;
+        public string? ErrorMessage => inner.ErrorMessage;
+        public Task<bool> LoginAsync(TokenRequest model) => inner.LoginAsync(model);
+        public Task<bool> VerifyTwoFactorAsync(string code, bool recovery) => inner.VerifyTwoFactorAsync(code, recovery);
+        public void CancelTwoFactor() => inner.CancelTwoFactor();
+        public Task<bool> RefreshAsync() => inner.RefreshAsync();
     }
 }

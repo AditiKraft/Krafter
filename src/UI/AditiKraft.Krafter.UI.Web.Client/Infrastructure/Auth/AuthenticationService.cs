@@ -86,7 +86,11 @@ public class AuthenticationService(
             PendingChallenge = null;
             // The exchange itself can write server cookies, so serialize it with refresh and logout too.
             Response<LoginResponse> response = model.IsExternalLogin
-                ? await apiService.ExternalAuthAsync(model, CancellationToken.None)
+                ? await apiService.ExternalAuthAsync(new GoogleAuthRequest
+                {
+                    Handoff = model.GoogleHandoff ?? string.Empty,
+                    BrowserNonce = model.GoogleBrowserNonce ?? string.Empty
+                }, CancellationToken.None)
                 : await apiService.CreateTokenAsync(model, CancellationToken.None);
             if (response.IsError || response.Data is null)
             {

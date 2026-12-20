@@ -236,6 +236,10 @@ Users can enroll an authenticator under **Account → Two-factor authentication*
 
 See [dependency security maintenance](docs/dependency-security.md) for the .NET servicing minimum, transitive dependency floors and enforced NuGet audit policy.
 
+### Updating list API clients
+
+When upgrading, change plain name searches on the Users and Roles endpoints from `?Filter=Alice` to `?Query=Alice`. Keep `Filter` for Radzen grid expressions. The API returns HTTP 400 for unsupported expressions. See [list query rules](docs/architecture-guidelines.md#list-query-boundary) for the allowed operations and paging limits.
+
 ## 📁 Project Structure
 
 The structure below is what you get after running `dotnet new krafter -n MyApp` (split host). In single host, UI.Web owns server configuration and startup; Backend has no `Program.cs` or `appsettings*.json`.

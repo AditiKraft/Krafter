@@ -12,6 +12,7 @@ public sealed class TwoFactorCookieTests
 {
     [Theory]
     [InlineData("/api/tokens")]
+    [InlineData("/API/Tokens/")]
     [InlineData("/api/external-auth/google")]
     public async Task PendingChallengeDoesNotPersistAuthentication(string path)
     {
@@ -22,6 +23,7 @@ public sealed class TwoFactorCookieTests
 
     [Theory]
     [InlineData("/api/tokens")]
+    [InlineData("/API/Tokens/")]
     [InlineData("/api/external-auth/google")]
     [InlineData("/api/two-factor/login")]
     public async Task CompletedLoginPersistsRealTokens(string path)

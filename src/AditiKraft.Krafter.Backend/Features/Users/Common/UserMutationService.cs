@@ -57,11 +57,9 @@ public sealed class UserMutationService(
             IsActive = true
         };
 
-        Response validation = UserIdentityValidation.Validate(userManager, user.Email, user.UserName);
+        Response validation = await ValidateIdentifiersAsync(user, request.Email, cancellationToken);
         if (validation.IsError)
             return validation;
-        if (await IdentifierExistsAsync(user.Email!, user.UserName!, user.Id, cancellationToken))
-            return Response.Conflict(IdentityConflict.UserMessage);
 
         string password = PasswordGenerator.GeneratePassword();
         await using (var transaction = await DomainTransaction.BeginAsync(db, cancellationToken))

@@ -10,7 +10,11 @@ namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
 public sealed class SessionValidator(UserManager<ApplicationUser> users, ITenantGetterService tenant, IOptions<SecuritySettings> security)
 {
-    public async Task<bool> ValidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
+    public async Task<bool> ValidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default) =>
+        await FindValidSessionAsync(principal, cancellationToken) is not null;
+
+    internal async Task<(ApplicationUser User, long AuthenticatedAt)?> FindValidSessionAsync(
+        ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string? id = principal.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -18,16 +22,22 @@ public sealed class SessionValidator(UserManager<ApplicationUser> users, ITenant
             !tenant.Tenant.IsActive || tenant.Tenant.IsDeleted || tenant.Tenant.ValidUpto < DateTime.UtcNow ||
             !long.TryParse(principal.FindFirstValue(AppClaimTypes.AuthenticationTime), out long authenticatedAt) || authenticatedAt <= 0)
         {
-            return false;
+            return null;
         }
 
         ApplicationUser? user = await users.FindByIdAsync(id);
         cancellationToken.ThrowIfCancellationRequested();
-        bool valid = user is { IsActive: true, IsDeleted: false } && !await users.IsLockedOutAsync(user) &&
-            (!security.Value.RequireConfirmedAccount || user.EmailConfirmed) &&
-            int.TryParse(principal.FindFirstValue(AppClaimTypes.AuthenticationVersion), out int version) && version == user.AuthenticationVersion &&
-            (!user.TwoFactorEnabled || principal.FindFirstValue(AppClaimTypes.Mfa) == "true");
+        if (user is not { IsActive: true, IsDeleted: false })
+        {
+            return null;
+        }
+
+        bool lockedOut = await users.IsLockedOutAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
-        return valid;
+        bool valid = !lockedOut && (!security.Value.RequireConfirmedAccount || user.EmailConfirmed) &&
+            int.TryParse(principal.FindFirstValue(AppClaimTypes.AuthenticationVersion), out int version) &&
+            version == user.AuthenticationVersion &&
+            (!user.TwoFactorEnabled || principal.FindFirstValue(AppClaimTypes.Mfa) == "true");
+        return valid ? (user, authenticatedAt) : null;
     }
 }

@@ -15,9 +15,10 @@
 - `AuthStorageService` saves browser tokens. `AuthStorageServiceServer` saves cookies and makes fresh values available to the current HTTP request.
 - Treat cookie JWT parsing as best-effort cache-key extraction. Missing, malformed, and oversized cookies must not block sign-out. Clear request-local credentials as well as response cookies so later reads in the same request cannot restore old values; invalid or overflowing expiry cookies are expired.
 - Preserve `ReturnUrl` during login and Google callback.
-- Google sign-in must remain a named semantic button with keyboard activation and visible focus. Keep its light/dark image decorative; route both themes through the same existing nonce-bound `StartGoogleLogin` flow.
+- Google sign-in must remain a named semantic button with keyboard activation and visible focus. Keep its light/dark image decorative; route both themes through the same existing nonce-bound `StartGoogleLoginAsync` flow.
 - Login observes `ThemeManager.ThemeChangeRequested` so its Google image updates when stored preferences load after rendering. Unsubscribe on disposal and ignore callbacks queued before disposal.
-- Store Google return URL in `LocalAppState.GoogleLoginReturnUrl`.
+- Call `TryStartSignIn()` before awaiting password, Google or MFA work. This prevents overlapping actions and cancels any queued session redirect. Release `isBusy` in `finally` and skip navigation after disposal.
+- The Google callback uses the normalized handoff destination directly on success and forwards it to `/login` as `ReturnUrl` for MFA or retry. Keep the destination out of global state.
 - Use injected `AppUrls.GetGoogleRedirectUri()` for Google callbacks in every environment. Backend uses the same method for code exchange. Read [Configure application URLs](../../../../../docs/url-configuration.md) when changing callback or deployment settings.
 
 ## 2. Decision Tree
@@ -30,32 +31,26 @@
 
 ## 3. Code Templates
 
-### Start Google Login
+### Google callback
 ```csharp
-string nonce = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-await sessionStorage.SetItemAsStringAsync("krafter-google-browser-nonce", nonce);
-string nonceHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(nonce)));
-string origin = new Uri(navigationManager.BaseUri).GetLeftPart(UriPartial.Authority);
-string start = new Uri(appUrls.GetRootUiUri(), "/authentication/google/start").AbsoluteUri;
-navigationManager.NavigateTo(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(start,
-    new Dictionary<string, string?> { ["origin"] = origin, ["returnUrl"] = SafeReturnUrl(), ["nonceHash"] = nonceHash }), true);
-```
-
-### Google Callback Login
-```csharp
-bool isSuccess = await authenticationService.LoginAsync(new TokenRequest
+string returnUrl = LocalReturnPath.Normalize(values.GetValueOrDefault("returnUrl").ToString());
+bool complete = await authenticationService.LoginAsync(new TokenRequest
 {
     IsExternalLogin = true,
     GoogleHandoff = handoff,
     GoogleBrowserNonce = nonce
 });
+if (_disposed) return;
+
+string target = complete ? returnUrl : QueryHelpers.AddQueryString("/login", "ReturnUrl", returnUrl);
+navigationManager.NavigateTo(target, replace: true);
 ```
 
 ## 4. Checklist
 1. Use `@page "/login"` and `@page "/Account/Login"` routes.
 2. Respect `ReturnUrl` query parameter.
 3. Configure `Urls:RootUiUrl` on UI.Web and also on Backend in split-host mode. Keep these values identical; the browser reads UI.Web's public configuration.
-4. After external login, navigate to the stored return URL or `/`.
+4. When `AuthorizeRouteView` renders login in place, preserve the protected path, query and fragment if `ReturnUrl` is missing.
 
 ## 5. Common Mistakes
 - Calling `IAuthApi` directly instead of `IAuthenticationService`.
@@ -91,13 +86,13 @@ bool isSuccess = await authenticationService.LoginAsync(new TokenRequest
 - A failed Google sign-in may return to the recorded canonical tenant only after state proof and tenant validation. Preserve the normalized ReturnUrl and show only allowlisted public error messages; invalid state remains at root.
 - `TwoFactorBffEndpoints` maps the split-host management/completion routes. Shared `BlazorJwtBearerEvents` validates the exact verified token through the API in split-host mode. Single-host composition supplies an in-process `SessionValidator` callback using the already resolved tenant; do not replace it with a loopback request that derives a new tenant from the connection hostname.
 - Preserve safe local ReturnUrl values and session-bound OAuth state. Never accept arbitrary callback hosts or treat external login alone as verified local MFA.
-- Use `Common/LocalReturnUrl.Normalize()` for every post-login target and decoded Google return path. Reject raw control characters as well as protocol-relative URLs and backslashes: browser parsing strips tabs/newlines and can interpret an apparently local path as an external URL. Preserve valid local query strings and fragments.
+- Use `LocalReturnPath.Normalize()` from `Contracts/Common/Auth` for every post-login target and decoded Google return path. Reject raw control characters, protocol-relative URLs and backslashes. Preserve local queries and fragments, including values containing `/login`.
 - Enrich server permission claims only when the cached credential exactly matches the verified JWT, including before reading fresh request items. Ignore unsigned permission cookies; header/query callers otherwise use backend authorization's database lookup.
 - `AuthApiErrors` normalizes missing/invalid response envelopes and transport failures for generic and non-generic management responses. Use it for every management call, including disabling MFA. `ServerAuthApiErrors` additionally handles standard server resilience rejections without adding those dependencies to WebAssembly.
 
 ---
-Last Updated: 2026-11-09
-Verified Against: src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Auth/ServerAuthApiService.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Login.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/GoogleCallback.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthenticationService.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
+Last Updated: 2026-12-20
+Verified Against: src/AditiKraft.Krafter.Contracts/Common/Auth/LocalReturnPath.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Auth/ServerAuthApiService.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/Login.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/GoogleCallback.razor.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Auth/AuthenticationService.cs, src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.json, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
 ---
 
 

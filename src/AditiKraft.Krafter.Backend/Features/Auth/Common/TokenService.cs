@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -5,11 +6,9 @@ using System.Text;
 using AditiKraft.Krafter.Backend.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
-using AditiKraft.Krafter.Backend.Web.Configuration;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -17,40 +16,24 @@ using Microsoft.IdentityModel.Tokens;
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
 public class TokenService(
-    UserManager<ApplicationUser> userManager,
     ApplicationDbContext applicationDbContext,
     IUserService userService,
-    IOptions<JwtSettings> jwtSettings,
-    IOptions<SecuritySettings> securitySettings)
+    IOptions<JwtSettings> jwtSettings)
     : ITokenService, IScopedService
 {
-    private readonly SecuritySettings _securitySettings = securitySettings.Value;
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
 
-
-    public async Task<Response<TokenResponse>> GenerateTokensAndUpdateUser(string userId, string ipAddress, long? authenticatedAt = null, string method = "pwd", bool mfaVerified = false, CancellationToken cancellationToken = default, string? googleVerifiedEmail = null, string? sessionId = null)
+    public async Task<TokenResponse> IssueAsync(ApplicationUser user, string ipAddress,
+        TokenAuthentication authentication, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ApplicationUser? user = await userManager.FindByIdAsync(userId);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (user is null)
-        {
-            return Response<TokenResponse>.Unauthorized("Authentication Failed.");
-        }
-
-        return Response<TokenResponse>.Success(await GenerateTokensAndUpdateUser(user, ipAddress, authenticatedAt, method, mfaVerified, cancellationToken, googleVerifiedEmail, sessionId));
-    }
-
-    public async Task<TokenResponse> GenerateTokensAndUpdateUser(ApplicationUser user, string ipAddress, long? authenticatedAt = null, string method = "pwd", bool mfaVerified = false, CancellationToken cancellationToken = default, string? googleVerifiedEmail = null, string? sessionId = null)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (user.TwoFactorEnabled && !mfaVerified)
+        if (user.TwoFactorEnabled && !authentication.MfaVerified)
         {
             throw new InvalidOperationException("MFA proof is required before token issuance.");
         }
 
-        sessionId ??= Guid.NewGuid().ToString("N");
-        string token = GenerateJwt(user, ipAddress, authenticatedAt, method, mfaVerified, googleVerifiedEmail, sessionId);
+        string sessionId = authentication.SessionId ?? Guid.NewGuid().ToString("N");
+        string token = GenerateJwt(user, ipAddress, authentication, sessionId);
         UserRefreshToken? tokenResponse =
             await applicationDbContext.UserRefreshTokens.FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
         if (tokenResponse is null)
@@ -71,20 +54,18 @@ public class TokenService(
             tokenResponse.TokenExpiryTime, permissions?.Data ?? new List<string>());
     }
 
-    private string GenerateJwt(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string sessionId) =>
-        GenerateEncryptedToken(GetSigningCredentials(), GetClaims(user, ipAddress, authenticatedAt, method, mfaVerified, googleVerifiedEmail, sessionId));
-
-    private IEnumerable<Claim> GetClaims(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string sessionId)
+    private string GenerateJwt(ApplicationUser user, string ipAddress,
+        TokenAuthentication authentication, string sessionId)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, user.Id),
             new(AppClaimTypes.TenantId, user.TenantId),
-            new(AppClaimTypes.AuthenticationVersion, user.AuthenticationVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            new(AppClaimTypes.AuthenticationTime, (authenticatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            new(AppClaimTypes.AuthenticationMethod, method),
+            new(AppClaimTypes.AuthenticationVersion, user.AuthenticationVersion.ToString(CultureInfo.InvariantCulture)),
+            new(AppClaimTypes.AuthenticationTime, authentication.AuthenticatedAt.ToString(CultureInfo.InvariantCulture)),
+            new(AppClaimTypes.AuthenticationMethod, authentication.Method),
             new(AppClaimTypes.SessionId, sessionId),
-            new(AppClaimTypes.Mfa, mfaVerified ? "true" : "false"),
+            new(AppClaimTypes.Mfa, authentication.MfaVerified ? "true" : "false"),
             new(ClaimTypes.Email, user.Email!),
             new(AppClaimTypes.Fullname, $"{user.FirstName} {user.LastName}"),
             new(ClaimTypes.Name, user.FirstName ?? string.Empty),
@@ -92,23 +73,17 @@ public class TokenService(
             new(AppClaimTypes.IpAddress, ipAddress),
             new(ClaimTypes.MobilePhone, user.PhoneNumber ?? string.Empty)
         };
-        if (method == "google" && !string.IsNullOrEmpty(googleVerifiedEmail))
+        if (authentication.Method == "google" && !string.IsNullOrEmpty(authentication.GoogleVerifiedEmail))
         {
-            claims.Add(new Claim(AppClaimTypes.GoogleVerifiedEmail, googleVerifiedEmail));
+            claims.Add(new Claim(AppClaimTypes.GoogleVerifiedEmail, authentication.GoogleVerifiedEmail));
         }
-        return claims;
-    }
 
-    private string GenerateEncryptedToken(SigningCredentials signingCredentials, IEnumerable<Claim> claims)
-    {
         var token = new JwtSecurityToken(
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes),
-            signingCredentials: signingCredentials);
-        var tokenHandler = new JwtSecurityTokenHandler();
-        return tokenHandler.WriteToken(token);
+            signingCredentials: GetSigningCredentials());
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
-
 
     private SigningCredentials GetSigningCredentials()
     {

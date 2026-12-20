@@ -199,17 +199,64 @@ public sealed class LoginFailureRenderingTests
     }
 
     [Theory]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("/", "/")]
+    [InlineData("/users", "/users")]
+    [InlineData("/users?filter=active#details", "/users?filter=active#details")]
+    [InlineData("/users?filter=/login#details", "/users?filter=/login#details")]
+    [InlineData("/users#link=/Account/Login", "/users#link=/Account/Login")]
     [InlineData("/account/two-factor?tab=codes#help", "/account/two-factor?tab=codes#help")]
-    [InlineData("//outside.example.test", "/")]
+    [InlineData("/users?query=line%0Abreak", "/users?query=line%0Abreak")]
+    [InlineData("https://redirect.invalid/after-login", "/")]
+    [InlineData("//redirect.invalid/after-login", "/")]
+    [InlineData("/\\redirect.invalid/after-login", "/")]
+    [InlineData("/LOGIN?ReturnUrl=/users", "/")]
+    [InlineData("/Account/Login", "/")]
     [InlineData("/Account/Login?ReturnUrl=/users", "/")]
-    public async Task AnExistingSessionWithoutASignInChallengeOrErrorUsesASafeDestination(string returnUrl, string expected)
+    [InlineData("/google-complete#handoff=ignored", "/")]
+    public async Task AllLoginCompletionPathsUseOnlySafeLocalTargets(string? returnUrl, string expected)
     {
-        await using var page = new LoginPage("", returnUrl, authenticated: true);
-        await page.RenderAsync();
-        await page.RunAsync(() => ((IHandleAfterRender)page.Component).OnAfterRenderAsync());
+        await using var password = new LoginPage("", returnUrl, authenticated: false);
+        await password.RenderAsync();
+        await password.RunAsync(() => password.Form.Submit.InvokeAsync(password.Form.Data));
+        Assert.Equal(expected, password.Navigation.Target);
 
-        Assert.Equal(expected, page.Navigation.Target);
-        Assert.False(page.Navigation.ForceLoad);
+        await using var mfa = new LoginPage("", returnUrl, authenticated: false);
+        mfa.Authentication.PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
+        await mfa.RenderAsync();
+        await mfa.RunAsync(() => mfa.VerificationForm.Submit.InvokeAsync(mfa.VerificationForm.Data));
+        Assert.Equal(expected, mfa.Navigation.Target);
+
+        await using var signedIn = new LoginPage("", returnUrl, authenticated: true);
+        await signedIn.RenderAsync();
+        await signedIn.RunAsync(() => ((IHandleAfterRender)signedIn.Component).OnAfterRenderAsync());
+        Assert.Equal(expected, signedIn.Navigation.Target);
+        Assert.False(signedIn.Navigation.ForceLoad);
+    }
+
+    [Theory]
+    [InlineData("/%09/redirect.invalid/after-login")]
+    [InlineData("/%0a/redirect.invalid/after-login")]
+    [InlineData("/%0d/redirect.invalid/after-login")]
+    [InlineData("/users?query=%00value")]
+    [InlineData("/users#%7Fvalue")]
+    public async Task QueryDecodedControlsCannotChangeThePostLoginOrigin(string encoded)
+    {
+        string decoded = Uri.UnescapeDataString(encoded);
+        Assert.Contains(decoded, char.IsControl);
+        await AllLoginCompletionPathsUseOnlySafeLocalTargets(decoded, "/");
+    }
+
+    [Fact]
+    public async Task LoginOnAProtectedRoutePreservesTheQueryAndFragment()
+    {
+        const string path = "/users?filter=/login#details";
+        await using var page = new LoginPage("https://blue.example.test" + path, authenticated: false);
+        await page.RenderAsync();
+        await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+
+        Assert.Equal(path, page.Navigation.Target);
     }
 
     [Theory]
@@ -248,6 +295,44 @@ public sealed class LoginFailureRenderingTests
         Assert.True(page.Navigation.ForceLoad);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingGoogleNonceBlocksOtherSignInsAndSuppressesStaleRedirects(bool dispose)
+    {
+        await using var page = new LoginPage("", "/users", authenticated: true);
+        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Browser.NonceWrite = stored.Task;
+        await page.RenderAsync();
+
+        await page.RunAsync(async () =>
+        {
+            Task click = page.GoogleButton.Click.InvokeAsync(new MouseEventArgs());
+            try
+            {
+                Assert.True(page.GoogleButton.Disabled);
+                await page.GoogleButton.Click.InvokeAsync(new MouseEventArgs());
+                await page.Form.Submit.InvokeAsync(page.Form.Data);
+                await ((IHandleAfterRender)page.Component).OnAfterRenderAsync();
+
+                Assert.Equal(1, page.Browser.NonceWrites);
+                Assert.Equal(0, page.Authentication.PasswordExchanges);
+                Assert.Null(page.Navigation.Target);
+                if (dispose) await page.DisposeRendererAsync();
+            }
+            finally
+            {
+                stored.TrySetResult();
+                await click.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        });
+
+        if (dispose)
+            Assert.Null(page.Navigation.Target);
+        else
+            Assert.Equal("/authentication/google/start", new Uri(page.Navigation.Target!).AbsolutePath);
+    }
+
     [Fact]
     public async Task APasswordRetryClearsTheOldGoogleErrorAndPreservesItsLocalDestination()
     {
@@ -272,17 +357,24 @@ public sealed class LoginFailureRenderingTests
         private bool rendererDisposed;
         public Navigation Navigation { get; }
         public CompletedAuthentication Authentication { get; } = new();
+        public LoginJavaScript Browser { get; } = new();
         public HtmlRootComponent Root { get; private set; }
 
-        public LoginPage(string error, string returnUrl, bool authenticated, bool darkTheme = false)
+        public LoginPage(string error, string? returnUrl, bool authenticated, bool darkTheme = false)
+            : this(QueryHelpers.AddQueryString("https://blue.example.test/login",
+                new Dictionary<string, string?> { ["error"] = error, ["ReturnUrl"] = returnUrl }), authenticated, darkTheme)
+        {
+        }
+
+        public LoginPage(string uri, bool authenticated, bool darkTheme = false)
         {
             this.authenticated = authenticated;
-            Navigation = new Navigation(QueryHelpers.AddQueryString("https://blue.example.test/login",
-                new Dictionary<string, string?> { ["error"] = error, ["ReturnUrl"] = returnUrl }));
+            Navigation = new Navigation(uri);
             var registrations = new ServiceCollection();
             registrations.AddLogging();
             registrations.AddSingleton<NavigationManager>(Navigation);
-            registrations.AddSingleton<IJSRuntime, NoJavaScript>();
+            registrations.AddSupplyValueFromQueryProvider();
+            registrations.AddSingleton<IJSRuntime>(Browser);
             registrations.AddSingleton<IAuthenticationService>(Authentication);
             registrations.AddSingleton<ThemeService>();
             registrations.AddSingleton<ThemeManager>();
@@ -342,14 +434,9 @@ public sealed class LoginFailureRenderingTests
             if (type == typeof(Login))
             {
                 NavigationManager navigation = services.GetRequiredService<NavigationManager>();
-                var login = new Login(services.GetRequiredService<IAuthenticationService>(), null!, navigation,
+                component = new Login(services.GetRequiredService<IAuthenticationService>(), null!, navigation,
                     services.GetRequiredService<ThemeManager>(), services.GetRequiredService<AppUrls>(),
                     services.GetRequiredService<ISessionStorageService>());
-                // The fixture supplies decoded routable parameters; rendering and user handlers are production code.
-                var query = QueryHelpers.ParseQuery(new Uri(navigation.Uri).Query);
-                typeof(Login).GetProperty(nameof(Login.Error))!.SetValue(login, query["error"].ToString());
-                typeof(Login).GetProperty(nameof(Login.ReturnUrl))!.SetValue(login, query["ReturnUrl"].ToString());
-                component = login;
             }
             else component = (IComponent)ActivatorUtilities.CreateInstance(services, type);
             All.Add(component);
@@ -372,9 +459,11 @@ public sealed class LoginFailureRenderingTests
         public string? VerifiedCode { get; private set; }
         public bool VerifiedWithRecoveryCode { get; private set; }
         public event Action<string?>? LoginChange { add { } remove { } }
+        public int PasswordExchanges { get; private set; }
         public bool ChallengeOnPasswordLogin { get; set; }
         public Task<bool> LoginAsync(TokenRequest model)
         {
+            PasswordExchanges++;
             if (ChallengeOnPasswordLogin) PendingChallenge = new("challenge", DateTimeOffset.UtcNow.AddMinutes(5));
             return Task.FromResult(!ChallengeOnPasswordLogin);
         }
@@ -391,9 +480,21 @@ public sealed class LoginFailureRenderingTests
         public void CancelTwoFactor() { PendingChallenge = null; ErrorMessage = null; }
     }
 
-    private sealed class NoJavaScript : IJSRuntime
+    private sealed class LoginJavaScript : IJSRuntime
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+        public Task NonceWrite { get; set; } = Task.CompletedTask;
+        public int NonceWrites { get; private set; }
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier == "sessionStorage.setItem" && args is ["krafter-google-browser-nonce", _])
+            {
+                NonceWrites++;
+                if (NonceWrites == 1) await NonceWrite;
+            }
+            return default!;
+        }
+
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
     }
 }

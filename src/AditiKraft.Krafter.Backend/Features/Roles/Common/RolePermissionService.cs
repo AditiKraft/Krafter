@@ -24,10 +24,10 @@ public sealed class RolePermissionService(ApplicationDbContext db, ITenantGetter
         if (authorization.IsError || !authorization.Data)
             return Response.Forbidden("You are not authorized to change role permissions.");
 
-        return ValidatePermissions(requestedPermissions);
+        return ValidatePermissionCatalog(requestedPermissions);
     }
 
-    public Response ValidatePermissions(IReadOnlyCollection<string>? requestedPermissions)
+    private Response ValidatePermissionCatalog(IReadOnlyCollection<string>? requestedPermissions)
     {
         if (requestedPermissions is null)
         {

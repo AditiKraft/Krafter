@@ -26,8 +26,7 @@ public static class AuthTokenBffEndpoints
         app.MapPost($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}", async (
             GoogleAuthRequest request, IAuthApiService api, CancellationToken cancellationToken) =>
         {
-            Response<LoginResponse> result = await api.ExternalAuthAsync(new TokenRequest
-            { IsExternalLogin = true, GoogleHandoff = request.Handoff, GoogleBrowserNonce = request.BrowserNonce }, cancellationToken);
+            Response<LoginResponse> result = await api.ExternalAuthAsync(request, cancellationToken);
             return Results.Json(result, statusCode: result.StatusCode);
         });
     }

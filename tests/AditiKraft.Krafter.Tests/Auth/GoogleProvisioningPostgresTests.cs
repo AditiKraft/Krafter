@@ -143,6 +143,7 @@ public sealed class GoogleProvisioningPostgresTests
         using MfaScope check = harness.Scope(tenantId);
         ApplicationUser created = Assert.Single(await check.Db.Users.ToListAsync());
         Assert.Equal(Email, created.Email);
+        Assert.Null(created.PhoneNumber);
         ApplicationUserRole membership = Assert.Single(await check.Db.UserRoles.ToListAsync());
         Assert.Equal(created.Id, membership.UserId);
         Assert.Equal(basic.Id, membership.RoleId);

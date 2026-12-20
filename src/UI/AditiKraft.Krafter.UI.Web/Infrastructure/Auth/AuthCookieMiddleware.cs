@@ -17,12 +17,14 @@ namespace AditiKraft.Krafter.UI.Web.Infrastructure.Auth;
 /// </summary>
 public class AuthCookieMiddleware(RequestDelegate next)
 {
-    private static readonly HashSet<string> AuthPaths = new(StringComparer.OrdinalIgnoreCase)
+    private enum TokenEndpoint { None, PrimaryLogin, TwoFactorLogin, Refresh }
+
+    private static readonly Dictionary<string, TokenEndpoint> Endpoints = new(StringComparer.OrdinalIgnoreCase)
     {
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}",
-        $"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}"] = TokenEndpoint.PrimaryLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.TwoFactor}/login"] = TokenEndpoint.TwoFactorLogin,
+        [$"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}"] = TokenEndpoint.Refresh
     };
 
     private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
@@ -32,7 +34,8 @@ public class AuthCookieMiddleware(RequestDelegate next)
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!IsAuthTokenEndpoint(context.Request))
+        TokenEndpoint endpoint = Classify(context.Request);
+        if (endpoint == TokenEndpoint.None)
         {
             await next(context);
             return;
@@ -56,10 +59,8 @@ public class AuthCookieMiddleware(RequestDelegate next)
             {
                 try
                 {
-                    bool primary = context.Request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}", StringComparison.OrdinalIgnoreCase) ||
-                        context.Request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.ExternalAuth}/{RouteSegment.Google}", StringComparison.OrdinalIgnoreCase);
                     TokenResponse? completed;
-                    if (primary)
+                    if (endpoint == TokenEndpoint.PrimaryLogin)
                     {
                         Response<LoginResponse>? login = await System.Text.Json.JsonSerializer.DeserializeAsync<Response<LoginResponse>>(buffer, JsonOptions);
                         completed = login is { IsError: false, Data.Challenge: null } ? login.Data?.Tokens : null;
@@ -92,16 +93,11 @@ public class AuthCookieMiddleware(RequestDelegate next)
         }
     }
 
-    private static bool IsAuthTokenEndpoint(HttpRequest request)
-    {
-        if (!HttpMethods.IsPost(request.Method))
-        {
-            return false;
-        }
+    private static TokenEndpoint Classify(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method)
+            ? Endpoints.GetValueOrDefault(request.Path.Value?.TrimEnd('/') ?? string.Empty)
+            : TokenEndpoint.None;
 
-        return AuthPaths.Contains(request.Path.Value ?? string.Empty);
-    }
-
-    internal static bool IsSignIn(HttpRequest request) => IsAuthTokenEndpoint(request) &&
-        !request.Path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsSignIn(HttpRequest request) =>
+        Classify(request) is TokenEndpoint.PrimaryLogin or TokenEndpoint.TwoFactorLogin;
 }

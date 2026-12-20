@@ -73,7 +73,7 @@ public class UIAuthenticationStateProvider : AuthenticationStateProvider
             if (refresh == CurrentSessionStatus.Rejected && !IsLoginPage() &&
                 await _localStorage.GetCachedAuthTokenAsync() == cachedToken)
             {
-                await _authenticationService.LogoutAsync("AuthenticationService Refresh Token 116", sessionVersion);
+                await _authenticationService.LogoutAsync("Refresh credential rejected", sessionVersion);
             }
 
             string? newCachedToken = await _localStorage.GetCachedAuthTokenAsync();
