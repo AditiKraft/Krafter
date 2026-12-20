@@ -43,7 +43,9 @@ dotnet run --project build/_build.csproj -- --target PublishTemplate --configura
 
 The `Publish template release` workflow is manual (`workflow_dispatch`) and requires a version input. It retains the existing `main.yml` filename and NuGet trusted-publisher identity; `NUGET_USER` remains its GitHub Actions secret. Its disposable PostgreSQL service also enables the source and generated applications' relational tests. The publication target validates source and generated applications before pushing, and selects `AditiKraft.Krafter.Templates.<version>.nupkg` directly even if older packages exist in the output directory. Existing versions are immutable at NuGet.org; choose a new version for each release.
 
-Image publication and webhook deployment are separate explicit targets; template publication does not invoke them. Before publishing application images, set `ContainerNamespace` to the intended owner, keep the registry hostname only in `ContainerRegistry`, and use a repository such as `your-org/krafter.api`. Generated single-host applications publish only UI.Web.
+After a push to `main` passes validation, the upstream `Publish GHCR images` workflow publishes `ghcr.io/aditikraft/krafter.api:latest` and `ghcr.io/aditikraft/krafter.ui.web:latest` for Linux x64 and ARM64. It skips outdated commits. Only the upstream image job gets package write access. NuGet publication and the deployment webhook remain separate manual operations.
+
+Both templates exclude the image publisher. Before publishing your own application images, set `ContainerNamespace` to the intended owner, keep the registry hostname only in `ContainerRegistry`, and use a repository such as `your-org/krafter.api`. Generated single-host applications publish only UI.Web.
 
 The upstream image targets accept only the complete `main` or `dev` branch name (or the corresponding `refs/heads/` form). Feature branches such as `feature/main`, tags and detached HEAD cannot select the release image tags.
 

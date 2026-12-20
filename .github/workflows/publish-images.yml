@@ -1,0 +1,55 @@
+# Upstream only. Generated applications keep their own read-only validation workflow.
+name: Publish GHCR images
+on:
+  workflow_run:
+    workflows: [Application validation]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'AditiKraft/Krafter' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    concurrency: krafter-ghcr-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish and inspect the validated API and UI images
+        env:
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$VALIDATED_SHA" ]]; then
+            echo "Skipping an older validation because main has advanced."
+            exit 0
+          fi
+
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          trap 'docker logout ghcr.io' EXIT
+
+          for project in src/AditiKraft.Krafter.Backend src/UI/AditiKraft.Krafter.UI.Web; do
+            dotnet publish "$project" -c Release -t:PublishContainer \
+              -p:ContainerImageTag=latest -p:PublishRepositoryUrl=true -p:SourceRevisionId="$VALIDATED_SHA"
+          done
+
+          for image in ghcr.io/aditikraft/krafter.api:latest ghcr.io/aditikraft/krafter.ui.web:latest; do
+            docker buildx imagetools inspect "$image"
+            docker buildx imagetools inspect "$image" --format '{{json .Image}}' |
+              jq -r '.. | objects | .["org.opencontainers.image.revision"] // empty' | sort -u
+          done
