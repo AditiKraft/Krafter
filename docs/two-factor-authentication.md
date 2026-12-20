@@ -15,7 +15,9 @@ A successfully used authenticator time step cannot be reused. If you just signed
 
 **If you sign in with your last recovery code**, keep it handy and immediately open **Account → Two-factor authentication**. In that session, select **Use a recovery code**, re-enter the same code and choose **Replace authenticator** within five minutes of completing sign-in. The page shows the deadline in local time. Have your new authenticator ready. Confirm it with a six-digit code and save the new recovery codes.
 
-This exception lets you start one replacement. The spent code cannot sign you in again, disable MFA or generate another batch of codes directly. Signing out, completing another sign-in or reaching the deadline closes the window. Refreshing your session does not extend it. Starting setup consumes the opportunity, even if you later cancel or lose the response. The old authenticator stays active until confirmation. If you lose access to every factor, follow [the verified recovery process](#lost-authenticator-and-all-recovery-codes).
+This exception lets you start one replacement. The spent code cannot sign you in again, change passkeys, disable MFA or generate another batch of codes directly. Signing out, completing another sign-in or reaching the deadline closes the window. Refreshing your session does not extend it. Starting setup consumes the opportunity, even if you later cancel or lose the response. The old authenticator stays active until confirmation. If you lose access to every factor, follow [the verified recovery process](#lost-authenticator-and-all-recovery-codes).
+
+Adding or deleting a passkey revokes existing sessions. These operations require at least two remaining recovery codes if you choose recovery-code verification. Starting registration consumes one code immediately. If another device spends the final code before registration finishes, Krafter rejects the registration without revoking the recovery session. Use the authenticator or restore access before trying again.
 
 Replacing recovery codes invalidates the entire old batch. Enabling, disabling, replacing an authenticator, or regenerating recovery codes invalidates previous JWT sessions, refresh credentials and pending challenges. Save the new recovery codes before choosing to sign in again. Reloading the page loses that one-time display; if necessary, verify an enrolled factor to regenerate another batch.
 
@@ -29,13 +31,15 @@ TOTP is useful protection against stolen passwords, but is not phishing-resistan
 
 Authenticator seeds are encrypted with ASP.NET Core Data Protection using application-, tenant- and user-specific purposes. Persisted challenge identifiers and high-entropy recovery codes are hashed. Recovery codes contain 128 random bits. New batches use a `v1:` prefix and a Base64-encoded SHA-256 digest. Existing hexadecimal digests remain valid until redemption or replacement.
 
-Development uses the platform's per-user Data Protection key ring. **Production enrollment is unavailable until both settings below are supplied:**
+Development uses the platform's per-user Data Protection key ring. **Production authenticator enrollment requires a persistent key ring and an encryption certificate.**
 
 - `TwoFactor__KeyRingPath`: persistent key-ring directory, shared by backend replicas of the same application.
 - `TwoFactor__KeyEncryptionCertificatePath`: mounted PKCS#12 RSA certificate with the private key used to protect/unprotect key-ring material.
 - `TwoFactor__KeyEncryptionCertificatePassword`: the certificate password, when needed, supplied through secure deployment configuration rather than a tracked settings file.
 
 Outside Development, configuring a key-ring directory without a certificate prevents startup. Google OAuth can write keys to this directory even before anyone enrolls an authenticator. Omitting both settings leaves authenticator enrollment disabled.
+
+Google-only accounts without an enrolled authenticator can still request a short-lived email code to add or delete a passkey when authenticator enrollment is disabled. This requires a recent Google sign-in with the verified account email and working email delivery. The server stores a digest of the code bound to the account and session. Authenticator setup and confirmation still require protected seed storage. If a server cannot decrypt an existing authenticator seed during a passkey change, it returns HTTP 503 and leaves the passkey and verification attempt unchanged. Restore access to the key ring before retrying.
 
 Use a dedicated directory for this key ring. Adding a certificate only protects newly created keys. If a directory previously held unencrypted keys, restrict access immediately, back it up securely and arrange a migration to protected keys before enabling enrollment. Verify that existing authenticator secrets can still be read before retiring any old key material.
 

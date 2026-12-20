@@ -39,6 +39,7 @@ public partial class Login(
     public bool isBusy { get; set; }
     public TokenRequest TokenRequestInput { get; set; } = new();
     private bool _shouldRedirect;
+    private bool _signInStarted;
     private bool _disposed;
 
     protected override void OnInitialized()
@@ -61,6 +62,7 @@ public partial class Login(
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        TokenRequestInput.Password = verification.Code = string.Empty;
         themeManager.ThemeChangeRequested -= OnThemeChangedAsync;
         if (passkeyPrompt is not null) await passkeyPrompt.DisposeAsync();
     }
@@ -68,7 +70,7 @@ public partial class Login(
     protected override async Task OnInitializedAsync()
     {
         AuthenticationState authState = await AuthState;
-        if (authenticationService.PendingChallenge is not null || DisplayError is not null)
+        if (_disposed || _signInStarted || authenticationService.PendingChallenge is not null || DisplayError is not null)
         {
             // Keep the current sign-in challenge or failure visible even if another session exists.
             return;
@@ -104,7 +106,7 @@ public partial class Login(
     {
         long sessionVersion = tokenService.SessionVersion;
         CurrentSessionStatus status = await tokenService.CheckCurrentSessionAsync();
-        if (tokenService.SessionVersion != sessionVersion || authenticationService.PendingChallenge is not null)
+        if (_disposed || _signInStarted || tokenService.SessionVersion != sessionVersion || authenticationService.PendingChallenge is not null)
         {
             return false;
         }
@@ -117,7 +119,7 @@ public partial class Login(
 
     protected override void OnAfterRender(bool firstRender)
     {
-        if (_shouldRedirect)
+        if (_shouldRedirect && !_disposed && !_signInStarted)
         {
             _shouldRedirect = false;
             navigationManager.NavigateTo(SafeReturnUrl());
@@ -126,6 +128,9 @@ public partial class Login(
 
     private void PrepareSignIn()
     {
+        // A device prompt can stay open long before the credential exchange advances SessionVersion.
+        _signInStarted = true;
+        _shouldRedirect = false;
         passkeyError = null;
         Error = null;
         sessionCheckError = null;
@@ -138,27 +143,27 @@ public partial class Login(
 
     private async Task CreateToken(TokenRequest loginArgs)
     {
-        if (isBusy) return;
+        if (isBusy || _disposed) return;
         PrepareSignIn();
         isBusy = true;
-        bool isSuccess = await authenticationService.LoginAsync(loginArgs);
-        if (isSuccess || authenticationService.PendingChallenge is not null)
+        try
+        {
+            if (await authenticationService.LoginAsync(loginArgs) && !_disposed)
+                navigationManager.NavigateTo(SafeReturnUrl());
+        }
+        finally
         {
             loginArgs.Password = string.Empty;
+            isBusy = false;
         }
-        if (isSuccess)
-        {
-            navigationManager.NavigateTo(SafeReturnUrl());
-        }
-
-        isBusy = false;
     }
 
     private async Task SignInWithPasskeyAsync()
     {
-        if (isBusy) return;
+        if (isBusy || _disposed) return;
         PrepareSignIn();
         isBusy = true;
+        TokenRequestInput.Password = string.Empty;
         try
         {
             passkeyPrompt ??= new BrowserPasskeyPrompt(Js);
@@ -170,7 +175,6 @@ public partial class Login(
                 return;
             }
 
-            TokenRequestInput.Password = string.Empty;
             bool success = await authenticationService.LoginWithPasskeyAsync(new PasskeyLoginRequest
             {
                 CeremonyId = credential.CeremonyId!,
@@ -178,18 +182,27 @@ public partial class Login(
             });
             if (success && !_disposed) navigationManager.NavigateTo(SafeReturnUrl());
         }
-        finally { isBusy = false; }
+        catch (Exception)
+        {
+            passkeyError = "Unable to sign in with a passkey. Try again or use another sign-in method.";
+        }
+        finally
+        {
+            TokenRequestInput.Password = string.Empty;
+            isBusy = false;
+        }
     }
 
     private readonly TwoFactorRequest verification = new();
 
     private async Task VerifyTwoFactor(TwoFactorRequest _)
     {
+        if (isBusy || _disposed) return;
         Error = null;
         isBusy = true;
         try
         {
-            if (await authenticationService.VerifyTwoFactorAsync(verification.Code, verification.UseRecoveryCode))
+            if (await authenticationService.VerifyTwoFactorAsync(verification.Code, verification.UseRecoveryCode) && !_disposed)
                 navigationManager.NavigateTo(SafeReturnUrl());
         }
         finally

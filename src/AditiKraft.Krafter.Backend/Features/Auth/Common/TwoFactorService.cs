@@ -30,7 +30,7 @@ public sealed class TwoFactorService(
     private DateTimeOffset Now => clock.GetUtcNow();
     private string TenantId => tenant.Tenant.Id ?? throw new InvalidOperationException("Tenant context is required.");
 
-    private async Task<T> LockedAsync<T>(string userId, Func<Task<T>> action, CancellationToken cancellationToken,
+    internal async Task<T> LockedAsync<T>(string userId, Func<Task<T>> action, CancellationToken cancellationToken,
         Func<string, int, T>? unavailable = null)
     {
         try
@@ -256,11 +256,8 @@ public sealed class TwoFactorService(
     internal Task<Response<EnrollmentEmail>> PrepareEnrollmentEmailAsync(string userId, ClaimsPrincipal principal,
         CancellationToken cancellationToken) => LockedAsync(userId, async () =>
     {
-        if (!protectionOptions.Value.EnrollmentAllowed)
-        {
-            return Response<EnrollmentEmail>.CustomError("Secure authenticator storage is unavailable.", 503);
-        }
-
+        // This short-lived email proof also authorizes passkey changes. Only authenticator
+        // setup and confirmation require storage for a persistent TOTP secret.
         ApplicationUser? user = await users.FindByIdAsync(userId);
         if (user is null || !await ValidateManagementSessionAsync(user, principal, cancellationToken) ||
             user.TwoFactorEnabled || !TryGetGoogleEnrollmentDeadline(user, principal, out DateTimeOffset signInDeadline) ||

@@ -3,7 +3,7 @@
 @using AditiKraft.Krafter.Contracts.Contracts.Auth
 
 <PageTitle>Passkeys</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@changingCredentials" OnBeforeInternalNavigation="@ProtectAccountChange" />
+<NavigationLock ConfirmExternalNavigation="@(GuardMessage is not null && !leavingForLogin)" OnBeforeInternalNavigation="@ProtectAccountChange" />
 <RadzenCard Style="max-width:48rem; margin:1rem auto">
     <h1>Passkeys</h1>
     @if (error is not null)
@@ -17,7 +17,7 @@
     @if (signInMessage is not null)
     {
         <p role="status">@signInMessage Your sessions have been revoked. Sign in again to continue.</p>
-        <RadzenButton Text="Sign in again" Click="@(() => navigation.NavigateTo("/login", forceLoad: true))" Disabled="@busy" />
+        <RadzenButton Text="Sign in again" Click="@SignInAgainAsync" Disabled="@(busy || leavingForLogin)" />
     }
     else if (passkeys is null || status is null)
     {
@@ -54,7 +54,7 @@
                         else
                         {
                             <strong>@key.Name</strong>
-                            <span>Added @key.CreatedAt.ToLocalTime().ToString("d")</span>
+                            <span>@KeyDetails(key)</span>
                             <RadzenButton Text="Rename" Click="@(() => StartRename(key))" Disabled="@busy" ButtonStyle="ButtonStyle.Light" />
                             <RadzenButton Text="Delete" Click="@(() => DeleteAsync(key))" Disabled="@(busy || !HasProof)" ButtonStyle="ButtonStyle.Danger" />
                         }

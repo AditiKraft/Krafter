@@ -76,7 +76,7 @@ public sealed class PasskeyCeremonyTests
         await RejectWithoutConsuming(ceremonies, session, browser);
         user.NormalizedEmail = originalEmail;
 
-        Assert.Null(await ceremonies.FinishLoginAsync(user, browser, registration.CeremonyId, "{}", default));
+        Assert.Null(await ceremonies.TakeLoginAsync(browser, registration.CeremonyId, default));
         Assert.True(await state.GoogleLoginTransactions.AnyAsync(row => row.Id == rowId));
 
         // Once the matching request reaches Identity, even an invalid credential spends the challenge.

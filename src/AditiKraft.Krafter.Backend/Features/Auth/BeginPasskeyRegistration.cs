@@ -25,9 +25,10 @@ public sealed class BeginPasskeyRegistration
                 string? error = await accounts.VerifyChangeAsync(user, proof, principal, cancellationToken);
                 if (error is not null) return Response<PasskeyOptionsResponse>.Forbidden(error);
 
-                var options = await ceremonies.BeginRegistrationAsync(user, session, browserProof, cancellationToken);
+                var options = await ceremonies.BeginRegistrationAsync(user, session, browserProof, cancellationToken,
+                    usedRecoveryCode: user.TwoFactorEnabled && proof.UseRecoveryCode);
                 return Response<PasskeyOptionsResponse>.Success(new(options.CeremonyId, options.OptionsJson));
-            }, cancellationToken);
+            }, cancellationToken, Response<PasskeyOptionsResponse>.CustomError);
     }
 
     public sealed class Route : IRouteRegistrar

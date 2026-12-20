@@ -23,7 +23,7 @@ public sealed class DeletePasskey
                 await twoFactor.RevokeSessionsAsync(user, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
                 return Response.Success("Passkey removed. Sign in again.");
-            }, cancellationToken);
+            }, cancellationToken, Response.CustomError);
     }
 
     public sealed class Route : IRouteRegistrar

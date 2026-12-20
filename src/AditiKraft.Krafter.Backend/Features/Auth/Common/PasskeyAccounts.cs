@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Backend.Infrastructure.Persistence;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
@@ -9,19 +8,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
-internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<ApplicationUser> users,
-    ITenantGetterService tenant, TwoFactorService twoFactor)
+internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<ApplicationUser> users, TwoFactorService twoFactor)
 {
     public const int MaximumCredentials = 10;
     private const string VerifyAccount = "Verify your password or enrolled factor. For a Google-only account, sign in with Google again and enter the emailed code.";
 
     public Task<T> WithManagementAccountAsync<T>(ClaimsPrincipal principal, T denied,
-        Func<ApplicationUser, Task<T>> action, CancellationToken cancellationToken)
+        Func<ApplicationUser, Task<T>> action, CancellationToken cancellationToken, Func<string, int, T>? unavailable = null)
     {
         string? id = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(id)) return Task.FromResult(denied);
 
-        return AccountAuthenticationTransaction.RunAsync(db, tenant.Tenant.Id!, id, async () =>
+        return twoFactor.LockedAsync(id, async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var user = await users.FindByIdAsync(id);
@@ -29,7 +27,7 @@ internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<Appli
             if (user is null || !await twoFactor.ValidateManagementSessionAsync(user, principal, cancellationToken))
                 return denied;
             return await action(user);
-        }, cancellationToken);
+        }, cancellationToken, unavailable);
     }
 
     public async Task<string?> VerifyChangeAsync(ApplicationUser user, TwoFactorManagementRequest proof,
@@ -38,7 +36,7 @@ internal sealed class PasskeyAccounts(ApplicationDbContext db, UserManager<Appli
         cancellationToken.ThrowIfCancellationRequested();
         bool needsPassword = !user.TwoFactorEnabled && await users.HasPasswordAsync(user);
         cancellationToken.ThrowIfCancellationRequested();
-        if (needsPassword ? string.IsNullOrEmpty(proof.Password) : string.IsNullOrWhiteSpace(proof.Code))
+        if (needsPassword ? string.IsNullOrWhiteSpace(proof.Password) : string.IsNullOrWhiteSpace(proof.Code))
             return VerifyAccount;
 
         // Both changes revoke all sessions. The next sign-in still needs a second factor.

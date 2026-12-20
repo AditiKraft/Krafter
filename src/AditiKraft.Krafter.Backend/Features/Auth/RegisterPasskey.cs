@@ -13,20 +13,35 @@ namespace AditiKraft.Krafter.Backend.Features.Auth;
 public sealed class RegisterPasskey
 {
     internal sealed class Handler(PasskeyAccounts accounts, PasskeyCeremonies ceremonies, TwoFactorService twoFactor,
-        ApplicationDbContext db) : IScopedHandler
+        ApplicationDbContext db, TimeProvider clock) : IScopedHandler
     {
-        public Task<Response> RegisterAsync(ClaimsPrincipal principal, PasskeyRegistrationRequest request,
-            string browserProof, CancellationToken cancellationToken) =>
-            accounts.WithManagementAccountAsync(principal, Response.Unauthorized("Sign in again."), async user =>
+        public async Task<Response> RegisterAsync(ClaimsPrincipal principal, PasskeyRegistrationRequest request,
+            string browserProof, CancellationToken cancellationToken)
+        {
+            string? session = principal.FindFirstValue(AppClaimTypes.SessionId);
+            string? userId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(session) || string.IsNullOrEmpty(userId))
+                return Response.Unauthorized("Sign in again to add a passkey.");
+
+            // Consume the ceremony independently so even a failed account write cannot replay it.
+            var original = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
+            if (original is null) return Response.Unauthorized("Sign in again.");
+            var registration = await ceremonies.FinishRegistrationAsync(original, session, browserProof, request.CeremonyId,
+                request.CredentialJson, cancellationToken);
+            if (registration is null) return Response.BadRequest("Passkey verification failed. Start again.");
+            return await accounts.WithManagementAccountAsync(principal, Response.Unauthorized("Sign in again."), async user =>
             {
-                string? session = principal.FindFirstValue(AppClaimTypes.SessionId);
-                if (string.IsNullOrEmpty(session)) return Response.Unauthorized("Sign in again to add a passkey.");
-                var passkey = await ceremonies.FinishRegistrationAsync(user, session, browserProof, request.CeremonyId,
-                    request.CredentialJson, cancellationToken);
-                if (passkey is null) return Response.BadRequest("Passkey verification failed. Start again.");
+                if (registration.Value.ExpiresAt <= clock.GetUtcNow() || user.NormalizedEmail != original.NormalizedEmail ||
+                    user.AuthenticationVersion != original.AuthenticationVersion)
+                    return Response.BadRequest("Passkey verification expired. Start again.");
+                // Another device can spend the last code while the registration prompt is open.
+                if (registration.Value.UsedRecoveryCode &&
+                    !await db.TwoFactorRecoveryCodes.AnyAsync(x => x.UserId == user.Id, cancellationToken))
+                    return Response.Forbidden("No recovery codes remain. Use your authenticator or restore access before adding a passkey.");
                 if (await db.UserPasskeys.CountAsync(x => x.UserId == user.Id, cancellationToken) >= PasskeyAccounts.MaximumCredentials)
                     return Response.BadRequest("Remove a passkey before adding another.");
 
+                var passkey = registration.Value.Passkey;
                 passkey.Name = request.Name.Trim();
                 ceremonies.AddRegistration(user, passkey);
                 try
@@ -44,7 +59,8 @@ public sealed class RegisterPasskey
                 await twoFactor.RevokeSessionsAsync(user, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
                 return Response.Success("Passkey added. Sign in again.");
-            }, cancellationToken);
+            }, cancellationToken, Response.CustomError);
+        }
     }
 
     public sealed class Route : IRouteRegistrar

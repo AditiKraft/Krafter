@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace AditiKraft.Krafter.Tests.Auth;
 
@@ -23,7 +24,7 @@ public sealed class PasskeyLoginTests
     [PostgresMfaFact]
     public async Task SignedPasskeyAssertionStillRequiresTheEnrolledTotpBeforeIssuingTokens()
     {
-        string database = Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES")!;
+        string database = SingleConnectionDatabase();
         using var harness = new MfaHarness(database);
         string tenantId = Guid.NewGuid().ToString("N");
         using MfaScope scope = harness.Scope(tenantId);
@@ -79,7 +80,13 @@ public sealed class PasskeyLoginTests
         Assert.True(await scope.Sessions.ValidateAsync(session));
     }
 
-    private static byte[] EncodePublicKey(ECDsa signingKey)
+    internal static string SingleConnectionDatabase() =>
+        new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES")!)
+        {
+            MaxPoolSize = 1, Timeout = 5, ApplicationName = "PasskeyTests"
+        }.ConnectionString;
+
+    internal static byte[] EncodePublicKey(ECDsa signingKey)
     {
         // WebAuthn stores an ES256 public key as a COSE EC2 map.
         ECPoint point = signingKey.ExportParameters(false).Q;

@@ -46,7 +46,7 @@ public sealed class AuthenticationCredentialOrderingTests
         var refreshing = new AuthTokenService(session.Api, session.Store, first);
         var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, second),
             second, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
-            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Observer);
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Api, session.Observer);
         session.Backend.HeldPath = "/api/tokens/refresh";
         Task<bool> refresh = refreshing.RefreshAsync();
         await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
@@ -105,6 +105,8 @@ public sealed class AuthenticationCredentialOrderingTests
     [InlineData("password", true)]
     [InlineData("google", false)]
     [InlineData("google", true)]
+    [InlineData("passkey", false)]
+    [InlineData("passkey", true)]
     [InlineData("mfa", false)]
     [InlineData("mfa", true)]
     public async Task NewSignInExchangeWaitsForOldCredentialsBeforeReplacingBrowserStorageAndCookies(string flow, bool synchronize)
@@ -214,6 +216,7 @@ public sealed class AuthenticationCredentialOrderingTests
     [Theory]
     [InlineData("password")]
     [InlineData("google")]
+    [InlineData("passkey")]
     [InlineData("mfa")]
     public async Task SuccessfulSignInNotifiesSubscribersAfterReleasingTheCoordinator(string flow)
     {
@@ -435,6 +438,7 @@ public sealed class AuthenticationCredentialOrderingTests
     [Theory]
     [InlineData("password")]
     [InlineData("google")]
+    [InlineData("passkey")]
     [InlineData("pending")]
     public async Task LoginBoundaryCheckPreservesANewerSignInOrPendingFlow(string flow)
     {
@@ -496,6 +500,23 @@ public sealed class AuthenticationCredentialOrderingTests
 
         session.Backend.CurrentErrorStatus = null;
         Assert.True(await CheckLoginAsync(login));
+    }
+
+    [Fact]
+    public async Task SessionCheckCompletingBeforeThePasskeyExchangeCannotRedirectAnActivePrompt()
+    {
+        await using var session = await BrowserSession.StartAsync();
+        session.Backend.HeldPath = "/api/tokens/current";
+        var login = new Login(session.Authentication, session.Tokens, session.Navigation, null!, new AppUrls(), null!);
+        Task<bool> validation = CheckLoginAsync(login);
+        await session.Backend.HeldRequestEntered.Task.WaitAsync(Timeout);
+        typeof(Login).GetMethod("PrepareSignIn", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(login, null);
+        session.Backend.ReleaseHeldRequest.TrySetResult();
+
+        Assert.False(await validation);
+        Assert.Equal(0, session.Api.SignInCalls);
+        Assert.Equal(1, session.Store.Saves);
+        Assert.Null(session.Navigation.Target);
     }
 
     [Theory]
@@ -613,7 +634,7 @@ public sealed class AuthenticationCredentialOrderingTests
         using var otherCoordinator = new TokenRefreshCoordinator();
         var otherTab = new AuthenticationService(session.Api, new AuthTokenService(session.Api, session.Store, otherCoordinator),
             otherCoordinator, session.Layout, session.Store, new Navigation(), new HttpContextAccessor(),
-            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), null!, session.Observer);
+            new FormFactor("WebAssembly"), new AccountSecurityNavigationGuard(), session.Api, session.Observer);
         Assert.True(await otherTab.LoginAsync(new TokenRequest()).WaitAsync(Timeout));
     }
 
@@ -758,6 +779,7 @@ public sealed class AuthenticationCredentialOrderingTests
     private static string SignInPath(string flow) => flow switch
     {
         "google" => "/api/external-auth/google",
+        "passkey" => "/api/passkeys/login",
         "mfa" => "/api/two-factor/login",
         _ => "/api/tokens"
     };
@@ -801,11 +823,12 @@ public sealed class AuthenticationCredentialOrderingTests
             cookies.Add(origin, new Cookie(StorageConstants.Local.AuthToken, original.Token, "/"));
             cookies.Add(origin, new Cookie(StorageConstants.Local.RefreshToken, original.RefreshToken, "/"));
             browser = new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { BaseAddress = origin };
-            Api = new ObservedApi(new ClientAuthApiService(RestService.For<IAuthApi>(browser), NullLogger<ClientAuthApiService>.Instance));
+            Api = new ObservedApi(new ClientAuthApiService(RestService.For<IAuthApi>(browser), NullLogger<ClientAuthApiService>.Instance),
+                RestService.For<IPasskeyLoginApi>(browser));
             Store = new Storage(original);
             Tokens = new AuthTokenService(Api, Store, Coordinator);
             Authentication = new AuthenticationService(Api, Tokens, Coordinator, Layout, Store, Navigation,
-                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, RestService.For<IPasskeyLoginApi>(browser), Observer);
+                new HttpContextAccessor(), new FormFactor(formFactor), SecurityGuard, Api, Observer);
         }
 
         public static async Task<BrowserSession> StartAsync(string formFactor = "WebAssembly")
@@ -820,6 +843,8 @@ public sealed class AuthenticationCredentialOrderingTests
             builder.Services.AddSingleton<IAuthStorageService, AuthStorageServiceServer>();
             builder.Services.AddSingleton(RestService.For<IAuthApi>(backendClient));
             builder.Services.AddSingleton(RestService.For<ITwoFactorApi>(backendClient));
+            builder.Services.AddSingleton(RestService.For<IPasskeyLoginApi>(backendClient));
+            builder.Services.AddSingleton(RestService.For<IPasskeyApi>(backendClient));
             builder.Services.AddScoped<IAuthApiService, ServerAuthApiService>();
             // The verified-cookie authentication boundary is supplied by this fixture, as in LogoutFailureTests.
             builder.Services.AddAuthentication("test-session")
@@ -856,6 +881,7 @@ public sealed class AuthenticationCredentialOrderingTests
             });
             app.MapAuthTokenBffEndpoints();
             app.MapTwoFactorBffEndpoints();
+            app.MapPasskeyBffEndpoints();
             try
             {
                 await app.StartAsync();
@@ -885,6 +911,7 @@ public sealed class AuthenticationCredentialOrderingTests
         {
             "mfa" => Authentication.VerifyTwoFactorAsync("test-proof", true),
             "google" => Authentication.LoginAsync(new TokenRequest { IsExternalLogin = true }),
+            "passkey" => Authentication.LoginWithPasskeyAsync(new PasskeyLoginRequest { CeremonyId = "test", CredentialJson = "{}" }),
             _ => Authentication.LoginAsync(new())
         };
 
@@ -925,6 +952,7 @@ public sealed class AuthenticationCredentialOrderingTests
             {
                 "/api/tokens" => Json(PrimaryResponse ?? Response<LoginResponse>.Success(LoginResponse.Completed(AccountB))),
                 "/api/external-auth/google" => Json(ExternalResponse ?? Response<LoginResponse>.Success(LoginResponse.Completed(AccountB))),
+                "/api/passkeys/login" => Json(PrimaryResponse ?? Response<LoginResponse>.Success(LoginResponse.Completed(AccountB))),
                 "/api/two-factor/login" => Json(VerificationResponse ?? Response<TokenResponse>.Success(AccountB)),
                 "/api/tokens/refresh" => Json(RefreshResponse ?? Response<TokenResponse>.Success(RefreshedAccountA)),
                 _ => throw new NotSupportedException("Unexpected backend request in credential ordering regression.")
@@ -937,14 +965,19 @@ public sealed class AuthenticationCredentialOrderingTests
         { Content = JsonContent.Create(response) };
     }
 
-    private sealed class ObservedApi(IAuthApiService inner) : IAuthApiService
+    private sealed class ObservedApi(IAuthApiService inner, IPasskeyLoginApi passkeys) : IAuthApiService, IPasskeyLoginApi
     {
+        public int PasskeyCalls { get; private set; }
         public int PrimaryCalls { get; private set; }
         public int ExternalCalls { get; private set; }
         public int VerificationCalls { get; private set; }
         public int LogoutCalls { get; private set; }
         public int RefreshCalls { get; private set; }
-        public int SignInCalls => PrimaryCalls + ExternalCalls + VerificationCalls;
+        public int SignInCalls => PrimaryCalls + ExternalCalls + VerificationCalls + PasskeyCalls;
+        public Task<Response<PasskeyOptionsResponse>> LoginOptionsAsync(string? browserProof = null, CancellationToken cancellationToken = default) =>
+            passkeys.LoginOptionsAsync(browserProof, cancellationToken);
+        public Task<Response<LoginResponse>> LoginAsync(PasskeyLoginRequest request, string? browserProof = null, CancellationToken cancellationToken = default)
+        { PasskeyCalls++; return passkeys.LoginAsync(request, browserProof, cancellationToken); }
         public Task<Response<LoginResponse>> CreateTokenAsync(TokenRequest request, CancellationToken cancellation)
         { PrimaryCalls++; return inner.CreateTokenAsync(request, cancellation); }
         public Task<Response<LoginResponse>> ExternalAuthAsync(TokenRequest request, CancellationToken cancellation)

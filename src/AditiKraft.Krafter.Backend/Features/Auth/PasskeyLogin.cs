@@ -21,6 +21,9 @@ public sealed class PasskeyLogin
             var denied = Response<LoginResponse>.Unauthorized("Unable to sign in with this passkey.");
             string? id = await ceremonies.GetLoginUserIdAsync(request.CredentialJson, cancellationToken);
             if (id is null) return denied;
+            // Spend the challenge before acquiring the account transaction. A rollback must not restore it.
+            var state = await ceremonies.TakeLoginAsync(browserProof, request.CeremonyId, cancellationToken);
+            if (state is null) return denied;
             return await AccountAuthenticationTransaction.RunAsync(db, tenant.Tenant.Id!, id, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -28,8 +31,7 @@ public sealed class PasskeyLogin
                 cancellationToken.ThrowIfCancellationRequested();
                 if (user is null || !await twoFactor.EligibleAsync(user, cancellationToken)) return denied;
 
-                var verified = await ceremonies.FinishLoginAsync(user, browserProof, request.CeremonyId,
-                    request.CredentialJson, cancellationToken);
+                var verified = await ceremonies.FinishLoginAsync(user, state, request.CredentialJson, cancellationToken);
                 if (verified is null) return denied;
 
                 var credential = await db.UserPasskeys.SingleOrDefaultAsync(

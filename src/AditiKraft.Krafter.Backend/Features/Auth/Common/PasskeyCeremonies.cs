@@ -6,6 +6,7 @@ using AditiKraft.Krafter.Contracts.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AditiKraft.Krafter.Backend.Features.Auth.Common;
 
@@ -15,6 +16,8 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
     private const string Registration = "passkey-create";
     private const string Login = "passkey-get";
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    private sealed record RegistrationState(string AttestationState, bool UsedRecoveryCode, DateTimeOffset ExpiresAt);
+    internal sealed record LoginState(string AssertionState, DateTimeOffset ExpiresAt);
 
     private string TenantId => tenants.Tenant.Id ?? throw new InvalidOperationException("Passkeys require a resolved tenant.");
 
@@ -33,7 +36,7 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
     }
 
     public async Task<(string CeremonyId, string OptionsJson)> BeginRegistrationAsync(ApplicationUser user,
-        string sessionBinding, string browserProof, CancellationToken cancellationToken)
+        string sessionBinding, string browserProof, CancellationToken cancellationToken, bool usedRecoveryCode = false)
     {
         HttpContext context = GetPublicContext();
         cancellationToken.ThrowIfCancellationRequested();
@@ -45,24 +48,26 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         }, context);
         cancellationToken.ThrowIfCancellationRequested();
         string proof = Bind(context, browserProof, user, sessionBinding);
-        string id = await StoreAsync(Registration, proof, options.AttestationState!, cancellationToken);
+        var state = new RegistrationState(options.AttestationState!, usedRecoveryCode, clock.GetUtcNow().Add(Lifetime));
+        string id = await transactions.CreateAsync(Registration, TenantId, AuthTransactionStore.Hash(proof), state,
+            state.ExpiresAt, cancellationToken, db.Database.CurrentTransaction?.GetDbTransaction());
         return (id, options.CreationOptionsJson);
     }
 
-    public async Task<UserPasskeyInfo?> FinishRegistrationAsync(ApplicationUser user, string sessionBinding,
+    public async Task<(UserPasskeyInfo Passkey, bool UsedRecoveryCode, DateTimeOffset ExpiresAt)?> FinishRegistrationAsync(ApplicationUser user, string sessionBinding,
         string browserProof, string ceremonyId, string credentialJson, CancellationToken cancellationToken)
     {
         HttpContext context = GetPublicContext();
         string proof = Bind(context, browserProof, user, sessionBinding);
-        string? state = await transactions.TakeAsync<string>(ceremonyId, Registration, proof, TenantId, cancellationToken);
-        if (state is null) return null;
+        var state = await transactions.TakeAsync<RegistrationState>(ceremonyId, Registration, proof, TenantId, cancellationToken);
+        if (string.IsNullOrEmpty(state?.AttestationState)) return null;
         cancellationToken.ThrowIfCancellationRequested();
         PasskeyAttestationResult result = await handler.PerformAttestationAsync(new PasskeyAttestationContext
         {
-            HttpContext = context, AttestationState = state, CredentialJson = credentialJson
+            HttpContext = context, AttestationState = state.AttestationState, CredentialJson = credentialJson
         });
         cancellationToken.ThrowIfCancellationRequested();
-        return result.Succeeded && result.UserEntity.Id == user.Id ? result.Passkey : null;
+        return result.Succeeded && result.UserEntity.Id == user.Id ? (result.Passkey, state.UsedRecoveryCode, state.ExpiresAt) : null;
     }
 
     public async Task<(string CeremonyId, string OptionsJson)> BeginLoginAsync(string browserProof,
@@ -72,7 +77,9 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
         cancellationToken.ThrowIfCancellationRequested();
         PasskeyRequestOptionsResult options = await handler.MakeRequestOptionsAsync(null, context);
         cancellationToken.ThrowIfCancellationRequested();
-        string id = await StoreAsync(Login, Bind(context, browserProof), options.AssertionState!, cancellationToken);
+        var state = new LoginState(options.AssertionState!, clock.GetUtcNow().Add(Lifetime));
+        string id = await transactions.CreateAsync(Login, TenantId, AuthTransactionStore.Hash(Bind(context, browserProof)),
+            state, state.ExpiresAt, cancellationToken);
         return (id, options.RequestOptionsJson);
     }
 
@@ -99,17 +106,18 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
             .Select(key => key.UserId).SingleOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<UserPasskeyInfo?> FinishLoginAsync(ApplicationUser user, string browserProof, string ceremonyId,
+    internal Task<LoginState?> TakeLoginAsync(string browserProof, string ceremonyId, CancellationToken cancellationToken) =>
+        transactions.TakeAsync<LoginState>(ceremonyId, Login, Bind(GetPublicContext(), browserProof), TenantId, cancellationToken);
+
+    internal async Task<UserPasskeyInfo?> FinishLoginAsync(ApplicationUser user, LoginState state,
         string credentialJson, CancellationToken cancellationToken)
     {
         HttpContext context = GetPublicContext();
-        string? state = await transactions.TakeAsync<string>(ceremonyId, Login, Bind(context, browserProof),
-            TenantId, cancellationToken);
-        if (state is null) return null;
+        if (state.ExpiresAt <= clock.GetUtcNow()) return null;
         cancellationToken.ThrowIfCancellationRequested();
         PasskeyAssertionResult<ApplicationUser> result = await handler.PerformAssertionAsync(new PasskeyAssertionContext
         {
-            HttpContext = context, AssertionState = state, CredentialJson = credentialJson
+            HttpContext = context, AssertionState = state.AssertionState, CredentialJson = credentialJson
         });
         cancellationToken.ThrowIfCancellationRequested();
         return result.Succeeded && result.User.Id == user.Id && result.User.TenantId == TenantId
@@ -131,10 +139,6 @@ public sealed class PasskeyCeremonies(IPasskeyHandler<ApplicationUser> handler, 
                 AttestationObject = passkey.AttestationObject, ClientDataJson = passkey.ClientDataJson
             }
         });
-
-    private Task<string> StoreAsync(string purpose, string proof, string state, CancellationToken cancellationToken) =>
-        transactions.CreateAsync(purpose, TenantId, AuthTransactionStore.Hash(proof), state,
-            clock.GetUtcNow().Add(Lifetime), cancellationToken);
 
     private static string Bind(HttpContext context, string browserProof, ApplicationUser? user = null, string? session = null) =>
         AuthTransactionStore.Hash(JsonSerializer.Serialize(new

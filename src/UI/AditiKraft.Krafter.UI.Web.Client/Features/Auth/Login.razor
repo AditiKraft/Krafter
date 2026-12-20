@@ -73,7 +73,7 @@
                             <RadzenLabel Text="Email" Component="Email"/>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="10">
-                            <RadzenTextBox Style="width: 100%" @bind-Value="@TokenRequestInput.Email" Name="Email"/>
+                            <RadzenTextBox Style="width: 100%" @bind-Value="@TokenRequestInput.Email" Name="Email" Disabled="isBusy"/>
                         </RadzenColumn>
                         <ValidationMessage For="@(() => TokenRequestInput.Email)"/>
                     </RadzenRow>
@@ -82,7 +82,7 @@
                             <RadzenLabel Text="Password" Component="Password"/>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="10">
-                            <RadzenPassword Style="width: 100%" @bind-Value="@TokenRequestInput.Password" Name="Password"/>
+                            <RadzenPassword Style="width: 100%" @bind-Value="@TokenRequestInput.Password" Name="Password" Immediate="true" Disabled="isBusy"/>
                         </RadzenColumn>
                         <ValidationMessage For="@(() => TokenRequestInput.Password)"/>
                     </RadzenRow>

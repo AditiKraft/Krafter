@@ -1,8 +1,11 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using AditiKraft.Krafter.Backend.Features.Auth;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
+using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +16,107 @@ namespace AditiKraft.Krafter.Tests.Auth;
 [Collection("MFA PostgreSQL")]
 public sealed class PasskeyManagementTests
 {
+    [Fact]
+    public async Task GoogleOnlyPasskeyProofWorksWithoutEnablingAuthenticatorStorageAsync()
+    {
+        using var harness = new MfaHarness(enrollmentAllowed: false);
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        Assert.True((await scope.Users.RemovePasswordAsync(user)).Succeeded);
+        var principal = MfaHarness.Principal((await scope.GoogleLoginAsync(user.Id)).Data!.Tokens!);
+        var proof = await harness.EnrollmentEmailProofAsync(scope, user.Id, principal);
+
+        var setup = await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, principal);
+        Assert.Equal(503, setup.StatusCode);
+        Assert.Null(setup.Data);
+        Assert.Empty(await scope.Db.TwoFactorCredentials.ToListAsync());
+
+        var accounts = scope.Services.GetRequiredService<PasskeyAccounts>();
+        Assert.Null(await accounts.VerifyChangeAsync(user, proof, principal, default));
+        Assert.NotNull(await accounts.VerifyChangeAsync(user, proof, principal, default));
+        Assert.Empty(await scope.Db.TwoFactorChallenges.ToListAsync());
+        Assert.False(user.TwoFactorEnabled);
+    }
+
+    [PostgresMfaFact]
+    public async Task CryptographicFailureAfterSavingPasskeyProofRollsBackRecoveryCodeAsync()
+    {
+        using var harness = new MfaHarness(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES"));
+        string tenantId = Guid.NewGuid().ToString("N");
+        using MfaScope scope = harness.Scope(tenantId);
+        await scope.Db.Database.MigrateAsync();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        var principal = await harness.ManagementPrincipalAsync(scope, user.Id);
+        var proof = new TwoFactorManagementRequest { Code = enrollment.Codes[0], UseRecoveryCode = true };
+        var accounts = scope.Services.GetRequiredService<PasskeyAccounts>();
+
+        var result = await accounts.WithManagementAccountAsync(principal, Response.Unauthorized("Sign in again."), async current =>
+        {
+            Assert.Null(await accounts.VerifyChangeAsync(current, proof, principal, default));
+            await scope.Db.SaveChangesAsync();
+            Assert.Equal(9, await scope.Db.TwoFactorRecoveryCodes.CountAsync());
+            throw new CryptographicException("Simulated failure protecting registration state.");
+        }, default, Response.CustomError);
+
+        Assert.Equal(503, result.StatusCode);
+        Assert.False(scope.Db.ChangeTracker.HasChanges());
+        using MfaScope check = harness.Scope(tenantId);
+        Assert.Equal(10, await check.Db.TwoFactorRecoveryCodes.CountAsync());
+        Assert.True(await check.Sessions.ValidateAsync(principal));
+    }
+
+    [PostgresMfaFact]
+    public async Task UnreadableAuthenticatorReturnsTemporaryErrorsWithoutChangingPasskeysOrSpendingProofAsync()
+    {
+        using var harness = new MfaHarness(Environment.GetEnvironmentVariable("KRAFTER_TEST_POSTGRES"));
+        string tenantId = Guid.NewGuid().ToString("N");
+        using MfaScope scope = harness.Scope(tenantId);
+        await scope.Db.Database.MigrateAsync();
+        var user = await scope.AddUserAsync();
+        string key = await AddPasskeyAsync(scope, user);
+        var enrollment = await harness.EnrollAsync(scope, user);
+        var login = await scope.GoogleLoginAsync(user.Id);
+        var verified = await scope.Mfa.CompleteLoginAsync(new()
+        {
+            ChallengeId = login.Data!.Challenge!.Id, Code = enrollment.Codes[0], UseRecoveryCode = true
+        }, "test");
+        var session = MfaHarness.Principal(verified.Data!);
+        var credential = await scope.Db.TwoFactorCredentials.SingleAsync();
+        string? original = credential.ProtectedKey;
+        long step = credential.LastAcceptedStep;
+        credential.ProtectedKey = new EphemeralDataProtectionProvider().CreateProtector("unavailable").Protect(enrollment.Secret);
+        await scope.Db.SaveChangesAsync();
+        harness.Clock.Advance(TimeSpan.FromSeconds(30));
+        var proof = new TwoFactorManagementRequest { Code = harness.Code(enrollment.Secret) };
+        var begin = ActivatorUtilities.CreateInstance<BeginPasskeyRegistration.Handler>(scope.Services);
+        var delete = ActivatorUtilities.CreateInstance<DeletePasskey.Handler>(scope.Services);
+        var request = new DeletePasskeyRequest { CredentialId = key, Proof = proof };
+
+        var registration = await begin.BeginAsync(session, proof, AuthTransactionStore.NewSecret(), default);
+        Assert.Equal(503, registration.StatusCode);
+        Assert.Null(registration.Data);
+        Assert.Null(scope.Db.Database.CurrentTransaction);
+        Assert.False(scope.Db.ChangeTracker.HasChanges());
+        var removal = await delete.DeleteAsync(session, request, default);
+        Assert.Equal(503, removal.StatusCode);
+        Assert.Equal(registration.Message, removal.Message);
+        Assert.Null(scope.Db.Database.CurrentTransaction);
+        Assert.False(scope.Db.ChangeTracker.HasChanges());
+
+        using MfaScope check = harness.Scope(tenantId);
+        Assert.True(await check.Sessions.ValidateAsync(session));
+        Assert.Equal(0, (await check.Db.Users.SingleAsync()).AccessFailedCount);
+        Assert.Single(await check.Db.UserPasskeys.ToListAsync());
+        Assert.Equal(9, await check.Db.TwoFactorRecoveryCodes.CountAsync());
+        var saved = await check.Db.TwoFactorCredentials.SingleAsync();
+        Assert.Equal(step, saved.LastAcceptedStep);
+        saved.ProtectedKey = original;
+        await check.Db.SaveChangesAsync();
+        Assert.False((await delete.DeleteAsync(session, request, default)).IsError);
+        Assert.Empty(await check.Db.UserPasskeys.AsNoTracking().ToListAsync());
+    }
+
     [PostgresMfaFact]
     public async Task ManagementShowsAndRenamesOnlyTheCurrentUsersPasskeys()
     {

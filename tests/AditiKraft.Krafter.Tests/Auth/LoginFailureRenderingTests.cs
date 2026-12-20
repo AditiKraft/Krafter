@@ -22,6 +22,72 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class LoginFailureRenderingTests
 {
+    [Fact]
+    public async Task OpenPasskeyPromptClearsPasswordAndSuppressesAQueuedSessionRedirect()
+    {
+        await using var page = new LoginPage("", "/users", authenticated: true);
+        var finish = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Browser.PasskeysSupported = true;
+        page.Browser.Prompt = () => finish.Task;
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            page.Form.Data.Password = "unfinished-password";
+            Task click = page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            try
+            {
+                Assert.Equal(1, page.Browser.Prompts);
+                Assert.Empty(page.Form.Data.Password);
+                Assert.True(page.PasskeyButton.Disabled);
+                await ((IHandleAfterRender)page.Component).OnAfterRenderAsync();
+                Assert.Null(page.Navigation.Target);
+            }
+            finally
+            {
+                finish.TrySetResult("""{"error":"The passkey request was canceled."}""");
+                await click.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            Assert.Contains("The passkey request was canceled.", page.Root.ToHtmlString());
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Null(page.Navigation.Target);
+        });
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"credentialJson\":\"[]\"}")]
+    [InlineData("exception")]
+    [InlineData("canceled")]
+    public async Task MissingOrCanceledPasskeyResultNeverStartsAnExchangeAndAllowsRetry(string response)
+    {
+        await using var page = new LoginPage("", "/users", authenticated: false);
+        page.Browser.PasskeysSupported = true;
+        page.Browser.Prompt = () => response switch
+        {
+            "exception" => throw new InvalidOperationException("private-device-error"),
+            "canceled" => throw new OperationCanceledException(),
+            _ => Task.FromResult(response)
+        };
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            page.Form.Data.Password = "unfinished-password";
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Empty(page.Form.Data.Password);
+            Assert.Equal(0, page.Authentication.PasskeyExchanges);
+            Assert.Null(page.Navigation.Target);
+            Assert.False(page.PasskeyButton.Disabled);
+            Assert.Contains("role=\"alert\"", page.Root.ToHtmlString());
+            Assert.DoesNotContain("private-device-error", page.Root.ToHtmlString());
+
+            page.Browser.Prompt = () => Task.FromResult("""{"credentialJson":"{}"}""");
+            await page.PasskeyButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Equal(1, page.Authentication.PasskeyExchanges);
+            Assert.Equal("/users", page.Navigation.Target);
+        });
+    }
+
     [Theory]
     [InlineData("/account/passkeys?tab=security", false, "/account/passkeys?tab=security")]
     [InlineData("/account/passkeys?tab=security", true, "/account/passkeys?tab=security")]
@@ -426,7 +492,12 @@ public sealed class LoginFailureRenderingTests
         public bool VerifiedWithRecoveryCode { get; private set; }
         public event Action<string?>? LoginChange { add { } remove { } }
         public bool ChallengeOnLogin { get; set; }
-        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request) => CompleteLoginAsync();
+        public int PasskeyExchanges { get; private set; }
+        public Task<bool> LoginWithPasskeyAsync(PasskeyLoginRequest request)
+        {
+            PasskeyExchanges++;
+            return CompleteLoginAsync();
+        }
         public Task<bool> LoginAsync(TokenRequest model) => CompleteLoginAsync();
         private Task<bool> CompleteLoginAsync()
         {
@@ -457,10 +528,17 @@ public sealed class LoginFailureRenderingTests
     private sealed class LoginJavaScript : IJSRuntime
     {
         public bool PasskeysSupported { get; set; }
+        public int Prompts { get; private set; }
+        public Func<Task<string>> Prompt { get; set; } = () => Task.FromResult("""{"credentialJson":"{}"}""");
+        private async ValueTask<TValue> PromptAsync<TValue>()
+        {
+            Prompts++;
+            return JsonSerializer.Deserialize<TValue>(await Prompt(), JsonSerializerOptions.Web)!;
+        }
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => identifier switch
         {
             "krafterPasskeys.supported" => ValueTask.FromResult((TValue)(object)PasskeysSupported),
-            "krafterPasskeys.prompt" => ValueTask.FromResult(JsonSerializer.Deserialize<TValue>("""{"credentialJson":"{}"}""", JsonSerializerOptions.Web)!),
+            "krafterPasskeys.prompt" => PromptAsync<TValue>(),
             _ => ValueTask.FromResult(default(TValue)!)
         };
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);

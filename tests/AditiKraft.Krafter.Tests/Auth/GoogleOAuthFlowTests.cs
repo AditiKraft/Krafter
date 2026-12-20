@@ -305,7 +305,8 @@ public sealed class GoogleOAuthFlowTests
     private sealed class MemoryTransactions(TimeProvider clock) : IAuthTransactionStore
     {
         public ConcurrentDictionary<string, (string Purpose, string Tenant, string ProofHash, object Payload, DateTimeOffset Expires)> Rows { get; } = new();
-        public Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload, DateTimeOffset expiresAt, CancellationToken cancellationToken)
+        public Task<string> CreateAsync<T>(string purpose, string tenantId, string proofHash, T payload, DateTimeOffset expiresAt,
+            CancellationToken cancellationToken, System.Data.Common.DbTransaction? transaction = null)
         { string id = AuthTransactionStore.NewSecret(); Rows[id] = (purpose, tenantId, proofHash, payload!, expiresAt); return Task.FromResult(id); }
         public Task<T?> TakeAsync<T>(string id, string purpose, string proof, string? tenantId, CancellationToken cancellationToken) where T : class
         {
