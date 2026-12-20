@@ -345,9 +345,13 @@ dotnet publish src/UI/AditiKraft.Krafter.UI.Web/AditiKraft.Krafter.UI.Web.csproj
 
 For a generated single-host application, publish only UI.Web. Authenticate to the selected registry before publishing. These commands upload images; `Validate` only restores, builds and runs tests.
 
-The [split-host Docker Compose example](docs/compose.example.yaml) runs the API and UI behind an [HTTPS reverse proxy](docs/url-configuration.md#trusted-reverse-proxies-and-client-addresses). First set `ConnectionStrings__appDb` to your PostgreSQL connection string and run `dotnet run --project src/AditiKraft.Krafter.Backend.Migrator` from the project root.
+#### Run with Docker Compose
 
-Copy the example to a private directory as `compose.yaml`. Supply the listed variables in Portainer or a private `.env` file, then deploy the stack or run `docker compose up -d`. The first start creates the [two-factor authentication certificate](docs/two-factor-authentication.md#production-key-storage). Back up both MFA volumes and the certificate password.
+The [split-host Compose example](docs/compose.example.yaml) needs PostgreSQL and an [HTTPS reverse proxy](docs/url-configuration.md#trusted-reverse-proxies-and-client-addresses). The proxy's Docker network must have an explicitly configured subnet.
+
+1. Set `ConnectionStrings__appDb` to your PostgreSQL connection string and run `dotnet run --project src/AditiKraft.Krafter.Backend.Migrator` from the project root.
+2. Copy the example to a private directory outside the repository as `compose.yaml`. Replace each `<placeholder>` in that copy, using the same value wherever it repeats.
+3. Check that no placeholder credentials remain, then run `docker compose up -d` from that directory. Back up both [MFA volumes](docs/two-factor-authentication.md#production-key-storage) and the certificate password.
 
 ### CI/CD with GitHub Actions
 
