@@ -472,3 +472,6 @@ TestKrafterApp/
 
 # Build execution metadata
 .fallout/temp/
+
+# Local Docker Compose credentials
+.env

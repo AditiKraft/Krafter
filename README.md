@@ -345,6 +345,10 @@ dotnet publish src/UI/AditiKraft.Krafter.UI.Web/AditiKraft.Krafter.UI.Web.csproj
 
 For a generated single-host application, publish only UI.Web. Authenticate to the selected registry before publishing. These commands upload images; `Validate` only restores, builds and runs tests.
 
+The [split-host Docker Compose example](docs/compose.example.yaml) runs the API and UI behind an [HTTPS reverse proxy](docs/url-configuration.md#trusted-reverse-proxies-and-client-addresses). First set `ConnectionStrings__appDb` to your PostgreSQL connection string and run `dotnet run --project src/AditiKraft.Krafter.Backend.Migrator` from the project root.
+
+Copy the example to a private directory as `compose.yaml`. Supply the listed variables in Portainer or a private `.env` file, then deploy the stack or run `docker compose up -d`. The first start creates the [two-factor authentication certificate](docs/two-factor-authentication.md#production-key-storage). Back up both MFA volumes and the certificate password.
+
 ### CI/CD with GitHub Actions
 
 The application workflow builds and tests every push and pull request with read-only repository access. It runs the same `Validate` target as the default local command:

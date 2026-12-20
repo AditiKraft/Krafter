@@ -1,0 +1,128 @@
+# Split-host Krafter on Linux with Docker Compose v2 and an existing HTTPS proxy.
+# Copy this file to a private deployment directory as compose.yaml.
+# Set the variables below in Portainer or a private .env beside compose.yaml.
+# Use your own images for a generated application. Keep credentials out of Git.
+# Set ROOT_PASSWORD on first startup and remove it once the root account exists.
+# Check the settings with docker compose config --quiet, then run docker compose up -d.
+#
+# KRAFTER_API_IMAGE=ghcr.io/aditikraft/krafter.api:latest
+# KRAFTER_UI_IMAGE=ghcr.io/aditikraft/krafter.ui.web:latest
+# ROOT_UI_URL=https://app.example.com
+# API_URL=https://api.example.com
+# TENANT_BASE_DOMAIN=example.com
+# PROXY_NETWORK=
+# PROXY_IP=
+# UI_IP=
+# APP_DB='Host=db.example.com;Database=krafter;Username=<user>;Password=<password>'
+# JWT_KEY=
+# ROOT_PASSWORD=
+# TICKERQ_USERNAME=
+# TICKERQ_PASSWORD=
+# SMTP_HOST=
+# SMTP_USERNAME=
+# SMTP_PASSWORD=
+# SMTP_FROM=
+# KRAFTER_MFA_PFX_PASSWORD=
+#
+# Use the proxy's private IP and reserve a different static IP for the UI on
+# the same Docker network. The network needs an explicitly configured subnet.
+# Forward the UI and tenant hosts to krafter-ui:8080 and the API to krafter-api:8080.
+# Preserve Host and overwrite X-Forwarded-For and X-Forwarded-Proto at the proxy.
+
+x-shared-environment: &shared-environment
+  ASPNETCORE_HTTP_PORTS: "8080"
+  Urls__RootUiUrl: ${ROOT_UI_URL:?Set the public HTTPS UI origin}
+  Urls__ApiBaseUrl: ${API_URL:?Set the public HTTPS API origin}
+  Urls__TenantBaseDomain: ${TENANT_BASE_DOMAIN:-}
+  Urls__ServerApiBaseUrl: http://krafter-api:8080
+  ReverseProxy__KnownProxies__0: ${PROXY_IP:?Set the proxy container IP}
+  ConnectionStrings__appDb: ${APP_DB:?Set the migrated PostgreSQL connection string}
+  SecuritySettings__JwtSettings__Key: ${JWT_KEY:?Use a random signing key of at least 32 bytes}
+
+services:
+  krafter-api:
+    image: ${KRAFTER_API_IMAGE:?Set the API image}
+    restart: unless-stopped
+    depends_on:
+      mfa-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *shared-environment
+      ReverseProxy__KnownProxies__1: ${UI_IP:?Reserve an IP for the UI container}
+      Bootstrap__RootPassword: ${ROOT_PASSWORD:-}
+      TickerQBasicAuth__Username: ${TICKERQ_USERNAME:?Set the dashboard username}
+      TickerQBasicAuth__Password: ${TICKERQ_PASSWORD:?Set a private dashboard password}
+      SMTPEmailSettings__Host: ${SMTP_HOST:?Set a STARTTLS mail server}
+      SMTPEmailSettings__Port: ${SMTP_PORT:-587}
+      SMTPEmailSettings__UserName: ${SMTP_USERNAME:-}
+      SMTPEmailSettings__Password: ${SMTP_PASSWORD:-}
+      SMTPEmailSettings__SenderEmail: ${SMTP_FROM:?Set the sender email address}
+      SMTPEmailSettings__SenderName: ${SMTP_NAME:-Krafter}
+      # To enable Google sign-in, uncomment both lines, set both variables and
+      # register the root UI callback (for example, https://app.example.com/google-callback).
+      # Authentication__Google__ClientId: ${GOOGLE_CLIENT_ID:?Set the Google client ID}
+      # Authentication__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:?Set the Google client secret}
+      TwoFactor__KeyRingPath: /keys
+      TwoFactor__KeyEncryptionCertificatePath: /cert/mfa.pfx
+      TwoFactor__KeyEncryptionCertificatePassword: ${KRAFTER_MFA_PFX_PASSWORD:?Set a persistent PFX password}
+    volumes:
+      - mfa-cert:/cert:ro
+      - mfa-keys:/keys
+
+  krafter-ui:
+    image: ${KRAFTER_UI_IMAGE:?Set the UI image}
+    restart: unless-stopped
+    depends_on:
+      - krafter-api
+    networks:
+      default:
+        ipv4_address: ${UI_IP:?Reserve an IP for the UI container}
+    environment:
+      <<: *shared-environment
+
+  # Create the MFA certificate once, then verify it on each deployment.
+  # Existing installations must keep their original certificate, key ring and password.
+  # Back up both volumes and the password. Keep the Compose project name stable.
+  # Override KRAFTER_API_UID if your API runs under a different Linux user ID.
+  mfa-init:
+    image: alpine/openssl@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
+    network_mode: none
+    user: "0:0"
+    restart: "no"
+    environment:
+      API_UID: ${KRAFTER_API_UID:-1654}
+      PFX_PASSWORD: ${KRAFTER_MFA_PFX_PASSWORD:?Set a persistent PFX password}
+    volumes:
+      - mfa-cert:/cert
+      - mfa-keys:/keys
+    tmpfs:
+      - /work
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        if [ ! -s /cert/mfa.pfx ]; then
+          if [ -n "$$(ls -A /keys)" ] || [ -e /cert/mfa.pfx ]; then
+            echo "Restore the original MFA certificate from backup." >&2
+            exit 1
+          fi
+          openssl req -x509 -newkey rsa:3072 -noenc -sha256 -days 1825 \
+            -subj "/CN=Krafter Data Protection" \
+            -keyout /work/key.pem -out /work/cert.pem
+          openssl pkcs12 -export -in /work/cert.pem -inkey /work/key.pem \
+            -passout env:PFX_PASSWORD -out /cert/mfa.pfx.new
+          mv /cert/mfa.pfx.new /cert/mfa.pfx
+        fi
+        openssl pkcs12 -in /cert/mfa.pfx -passin env:PFX_PASSWORD -noout
+        chown "$$API_UID" /cert /cert/mfa.pfx /keys
+        chmod 700 /cert /keys
+        chmod 400 /cert/mfa.pfx
+
+networks:
+  default:
+    external: true
+    name: ${PROXY_NETWORK:?Set the existing reverse proxy network name}
+
+volumes:
+  mfa-cert:
+  mfa-keys:
