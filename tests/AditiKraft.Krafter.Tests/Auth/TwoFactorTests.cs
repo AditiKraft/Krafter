@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using OtpNet;
 
 namespace AditiKraft.Krafter.Tests.Auth;
@@ -33,6 +34,67 @@ public sealed class TwoFactorTests
             await harness.ManagementPrincipalAsync(scope, user.Id));
         Assert.Equal(503, response.StatusCode);
         Assert.Empty(await scope.Db.TwoFactorChallenges.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ConfirmationRechecksKeyStorageBeforeActivatingAnAuthenticatorAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var principal = await harness.ManagementPrincipalAsync(scope, user.Id);
+        var setup = (await scope.Mfa.BeginEnrollmentAsync(user.Id, new() { Password = MfaHarness.Password }, principal)).Data!;
+        var input = new TwoFactorRequest { ChallengeId = setup.EnrollmentId, Code = harness.Code(setup.SharedKey) };
+        var options = scope.Services.GetRequiredService<IOptions<TwoFactorProtectionOptions>>().Value;
+        options.EnrollmentAllowed = false;
+
+        Assert.Equal(503, (await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).StatusCode);
+        Assert.False(user.TwoFactorEnabled);
+        Assert.Empty(await scope.Db.TwoFactorCredentials.ToListAsync());
+        Assert.Equal(0, (await scope.Db.TwoFactorChallenges.SingleAsync()).Attempts);
+        options.EnrollmentAllowed = true;
+        Assert.False((await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).IsError);
+    }
+
+    [Fact]
+    public async Task UnreadableAuthenticatorKeyKeepsTheChallengeAvailableForRecoveryAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        var credential = await scope.Db.TwoFactorCredentials.SingleAsync();
+        // Model a replica without the key that protected this authenticator.
+        credential.ProtectedKey = new EphemeralDataProtectionProvider().CreateProtector("unavailable").Protect(enrollment.Secret);
+        await scope.Db.SaveChangesAsync();
+        var login = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+        var input = new TwoFactorRequest { ChallengeId = login.Data!.Challenge!.Id, Code = "123456" };
+
+        Assert.Equal(503, (await scope.Mfa.CompleteLoginAsync(input, "test")).StatusCode);
+        Assert.Equal(0, (await scope.Db.Users.SingleAsync()).AccessFailedCount);
+        Assert.Equal(0, (await scope.Db.TwoFactorChallenges.SingleAsync()).Attempts);
+        input.UseRecoveryCode = true;
+        input.Code = enrollment.Codes[0];
+        Assert.False((await scope.Mfa.CompleteLoginAsync(input, "test")).IsError);
+        Assert.Equal(9, await scope.Db.TwoFactorRecoveryCodes.CountAsync());
+    }
+
+    [Fact]
+    public async Task ExhaustedSetupClearsItsKeyAndRequiresANewEnrollmentAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var principal = await harness.ManagementPrincipalAsync(scope, user.Id);
+        var setup = (await scope.Mfa.BeginEnrollmentAsync(user.Id, new() { Password = MfaHarness.Password }, principal)).Data!;
+        var input = new TwoFactorRequest { ChallengeId = setup.EnrollmentId, Code = "invalid" };
+        for (int i = 0; i < 4; i++)
+            Assert.Equal(400, (await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).StatusCode);
+        Assert.Equal(401, (await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).StatusCode);
+        var exhausted = await scope.Db.TwoFactorChallenges.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        Assert.True(exhausted.IsDeleted);
+        Assert.Null(exhausted.ProtectedKey);
+        Assert.False(user.TwoFactorEnabled);
     }
 
     [Fact]
@@ -57,8 +119,11 @@ public sealed class TwoFactorTests
         Assert.True((await scope.Users.UpdateAsync(user)).Succeeded);
         Assert.True((await scope.Mfa.CompleteLoginAsync(new() { ChallengeId = stale.Data!.Challenge!.Id, Code = codes[0], UseRecoveryCode = true }, "test")).IsError);
         var login = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
-        for (int i = 0; i < 5; i++)
-            Assert.True((await scope.Mfa.CompleteLoginAsync(new() { ChallengeId = login.Data!.Challenge!.Id, Code = "invalid" }, "test")).IsError);
+        var input = new TwoFactorRequest { ChallengeId = login.Data!.Challenge!.Id, Code = "invalid" };
+        for (int i = 0; i < 4; i++)
+            Assert.Equal(400, (await scope.Mfa.CompleteLoginAsync(input, "test")).StatusCode);
+        Assert.Equal(401, (await scope.Mfa.CompleteLoginAsync(input, "test")).StatusCode);
+        Assert.Empty(await scope.Db.TwoFactorChallenges.ToListAsync());
         Assert.True(await scope.Users.IsLockedOutAsync(user));
         Assert.True((await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test")).IsError);
     }

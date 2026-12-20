@@ -270,43 +270,56 @@ public sealed class DomainMutationPostgresTests
     [PostgresMfaFact]
     public async Task MissingOrConcurrentlyDeletedOwnerRegistryReturnsConflictAndRollsBackIdentity()
     {
-        foreach (bool deleteAfterIdentitySave in new[] { false, true })
+        foreach (string boundary in new[] { "missing", "after-identity", "before-registry", "already-matches", "tenant-update" })
         {
             string tenantId = Guid.NewGuid().ToString();
+            string identifier = Identifier();
             string ownerId = Guid.NewGuid().ToString();
+            string registryEmail = boundary == "already-matches" ? "changed@example.com" : "owner@example.com";
             var fault = new MutationInterceptor();
-            await using var provider = DomainTestServices.Provider(tenantId, ownerId, Connection, identityInterceptor: fault);
+            await using var provider = DomainTestServices.Provider(tenantId, ownerId, Connection,
+                identityInterceptor: fault, registryInterceptor: fault);
             await DomainTestServices.MigrateAsync(provider);
             string? originalStamp;
+            string? securityStamp;
             await using (var seed = provider.CreateAsyncScope())
             {
                 ApplicationUser owner = await DomainTestServices.AddUserAsync(seed.ServiceProvider,
                     "owner@example.com", ownerId, owner: true);
                 originalStamp = owner.ConcurrencyStamp;
-                if (deleteAfterIdentitySave)
+                securityStamp = owner.SecurityStamp;
+                if (boundary != "missing")
                 {
                     var registry = seed.ServiceProvider.GetRequiredService<TenantDbContext>();
                     registry.Tenants.Add(new Tenant
-                    { Id = tenantId, Identifier = Identifier(), AdminEmail = "owner@example.com" });
+                    { Id = tenantId, Identifier = identifier, AdminEmail = registryEmail });
                     await registry.SaveChangesAsync();
                 }
             }
-            if (deleteAfterIdentitySave)
-                fault.AfterSave = async _ =>
-                {
-                    // Another request removes the registry after Identity saves but before synchronization.
-                    await using var deletion = provider.CreateAsyncScope();
-                    var registry = deletion.ServiceProvider.GetRequiredService<TenantDbContext>();
-                    (await registry.Tenants.SingleAsync(tenant => tenant.Id == tenantId)).IsDeleted = true;
-                    await registry.SaveChangesAsync();
-                };
+            async Task DeleteAsync(DbContext _)
+            {
+                await using var deletion = provider.CreateAsyncScope();
+                var registry = deletion.ServiceProvider.GetRequiredService<TenantDbContext>();
+                Assert.False((await new DeleteTenant.Handler(registry).DeleteAsync(tenantId)).IsError);
+            }
+            if (boundary == "after-identity")
+                fault.AfterSave = DeleteAsync;
+            else if (boundary is "before-registry" or "already-matches" or "tenant-update")
+            {
+                // Delete after the editor has read the registry, just before its UPDATE runs.
+                fault.BeforeSavePredicate = db => db is TenantDbContext;
+                fault.BeforeSave = DeleteAsync;
+            }
 
             await using (var scope = provider.CreateAsyncScope())
             {
-                Response result = await scope.ServiceProvider.GetRequiredService<IUserMutationService>()
-                    .UpdateAsync(ownerId, new CreateUserRequest
-                    { FirstName = "Changed", LastName = "Profile", Email = "changed@example.com", UpdateTenantEmail = true },
-                        CancellationToken.None);
+                Response result = boundary == "tenant-update"
+                    ? await Update(scope.ServiceProvider).UpdateAsync(tenantId,
+                        TenantRequest(identifier, "changed@example.com"), CancellationToken.None)
+                    : await scope.ServiceProvider.GetRequiredService<IUserMutationService>()
+                        .UpdateAsync(ownerId, new CreateUserRequest
+                        { FirstName = "Changed", LastName = "Profile", Email = "changed@example.com", UpdateTenantEmail = true },
+                            CancellationToken.None);
                 Assert.Equal(409, result.StatusCode);
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 Assert.Empty(db.ChangeTracker.Entries());
@@ -320,13 +333,15 @@ public sealed class DomainMutationPostgresTests
             Assert.Equal("First", saved.FirstName);
             Assert.Equal("Last", saved.LastName);
             Assert.Equal(originalStamp, saved.ConcurrencyStamp);
+            Assert.Equal(securityStamp, saved.SecurityStamp);
+            Assert.Equal(0, saved.AuthenticationVersion);
             Tenant? retained = await verify.ServiceProvider.GetRequiredService<TenantDbContext>().Tenants.IgnoreQueryFilters()
                 .SingleOrDefaultAsync(tenant => tenant.Id == tenantId);
-            if (deleteAfterIdentitySave)
+            if (boundary != "missing")
             {
                 Assert.NotNull(retained);
                 Assert.True(retained.IsDeleted);
-                Assert.Equal("owner@example.com", retained.AdminEmail);
+                Assert.Equal(registryEmail, retained.AdminEmail);
             }
             else Assert.Null(retained);
             Assert.Empty(provider.GetRequiredService<DomainJobs>().Emails);
@@ -449,6 +464,127 @@ public sealed class DomainMutationPostgresTests
     }
 
     [PostgresMfaFact]
+    public async Task RevokingRoleAssignmentAfterIdentitySaveRollsBackUserAndMembershipChanges()
+    {
+        foreach (string operation in new[] { "create", "roles", "email" })
+        {
+            string tenantId = Guid.NewGuid().ToString();
+            string actorId = Guid.NewGuid().ToString();
+            var fault = new MutationInterceptor();
+            await using var provider = DomainTestServices.Provider(tenantId, actorId, Connection, identityInterceptor: fault);
+            await DomainTestServices.MigrateAsync(provider);
+            string targetId = Guid.NewGuid().ToString();
+            string basicId;
+            string editorId;
+            await using (var seed = provider.CreateAsyncScope())
+            {
+                var services = seed.ServiceProvider;
+                var db = services.GetRequiredService<ApplicationDbContext>();
+                await DomainTestServices.AddUserAsync(services, "actor@example.com", actorId);
+                basicId = (await DomainTestServices.AddRoleAsync(services, RoleConstants.Basic)).Id;
+                editorId = (await DomainTestServices.AddRoleAsync(services, "Editor")).Id;
+                if (operation != "create")
+                {
+                    await DomainTestServices.AddUserAsync(services, "owner@example.com", targetId, owner: true);
+                    db.UserRoles.Add(new ApplicationUserRole { UserId = targetId, RoleId = basicId });
+                    var registry = services.GetRequiredService<TenantDbContext>();
+                    registry.Tenants.Add(new Tenant { Id = tenantId, Identifier = Identifier(), AdminEmail = "owner@example.com" });
+                    await registry.SaveChangesAsync();
+                }
+                db.UserRoles.Add(new ApplicationUserRole { UserId = actorId, RoleId = editorId });
+                db.RoleClaims.Add(new ApplicationRoleClaim
+                { RoleId = editorId, ClaimType = AppClaimTypes.Permission, ClaimValue = "Permissions.UserRoles.Update" });
+                await db.SaveChangesAsync();
+            }
+            fault.AfterSave = async _ =>
+            {
+                await using var revoke = provider.CreateAsyncScope();
+                var db = revoke.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                (await db.RoleClaims.SingleAsync()).IsDeleted = true;
+                await db.SaveChangesAsync();
+            };
+            var request = new CreateUserRequest
+            {
+                FirstName = "Changed", LastName = "Profile",
+                Email = operation == "roles" ? "owner@example.com" : "changed@example.com",
+                Roles = operation == "email" ? [] : [editorId]
+            };
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var mutations = scope.ServiceProvider.GetRequiredService<IUserMutationService>();
+                Response result = operation == "create" ? await mutations.CreateAsync(request, CancellationToken.None)
+                    : await mutations.UpdateAsync(targetId, request, CancellationToken.None);
+                Assert.Null(fault.AfterSave);
+                Assert.Equal(403, result.StatusCode);
+                Assert.Empty(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().ChangeTracker.Entries());
+                Assert.Empty(scope.ServiceProvider.GetRequiredService<TenantDbContext>().ChangeTracker.Entries());
+            }
+            await using var verify = provider.CreateAsyncScope();
+            var saved = verify.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Empty(await saved.RoleClaims.ToListAsync());
+            Assert.Empty(provider.GetRequiredService<DomainJobs>().Emails);
+            if (operation == "create")
+            {
+                Assert.Equal(actorId, (await saved.Users.SingleAsync()).Id);
+                Assert.Equal(actorId, (await saved.UserRoles.SingleAsync()).UserId);
+            }
+            else
+            {
+                var owner = await saved.Users.SingleAsync(user => user.Id == targetId);
+                Assert.Equal("First", owner.FirstName);
+                Assert.Equal("owner@example.com", owner.Email);
+                Assert.Equal(0, owner.AuthenticationVersion);
+                Assert.Equal(basicId, (await saved.UserRoles.SingleAsync(link => link.UserId == targetId)).RoleId);
+                Assert.Equal("owner@example.com", (await verify.ServiceProvider.GetRequiredService<TenantDbContext>()
+                    .Tenants.SingleAsync(tenant => tenant.Id == tenantId)).AdminEmail);
+            }
+        }
+    }
+
+    [PostgresMfaFact]
+    public async Task ConcurrentRoleWritersRejectStaleChangesAndPreserveWinningPermissions()
+    {
+        foreach ((string stale, string winner) in new[]
+                 { ("claims", "claims"), ("claims", "combined"), ("combined", "claims"), ("delete", "claims") })
+        {
+            string tenantId = Guid.NewGuid().ToString();
+            string actorId = Guid.NewGuid().ToString();
+            var fault = new MutationInterceptor();
+            await using var provider = DomainTestServices.Provider(tenantId, actorId, Connection, identityInterceptor: fault);
+            await DomainTestServices.MigrateAsync(provider);
+            string targetId = await AddClaimManagerAndTargetAsync(provider, actorId);
+            Task<Response> WriteAsync(IServiceProvider services, string operation, string permission) => operation switch
+            {
+                "delete" => ActivatorUtilities.CreateInstance<DeleteRole.Handler>(services).DeleteAsync(targetId),
+                "combined" => ActivatorUtilities.CreateInstance<UpdateRole.Handler>(services).UpdateAsync(targetId,
+                    new() { Name = "Updated", Permissions = [permission] }, CancellationToken.None),
+                _ => ActivatorUtilities.CreateInstance<UpdateRolePermissions.Handler>(services).UpdatePermissionsAsync(
+                    new() { RoleId = targetId, Permissions = [permission] }, CancellationToken.None)
+            };
+
+            // A second writer commits a different selection after the first has read the role.
+            fault.BeforeSave = async _ =>
+            {
+                await using var other = provider.CreateAsyncScope();
+                Response committed = await WriteAsync(other.ServiceProvider, winner, "Permissions.Users.View");
+                Assert.False(committed.IsError, committed.Message);
+            };
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                Assert.Equal(409, (await WriteAsync(scope.ServiceProvider, stale, "Permissions.Users.Delete")).StatusCode);
+                Assert.Null(fault.BeforeSave);
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                Assert.Empty(db.ChangeTracker.Entries());
+                Assert.Equal(0, await db.SaveChangesAsync());
+            }
+            await using var verify = provider.CreateAsyncScope();
+            var saved = verify.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Equal(winner == "combined" ? "Updated" : "Target", (await saved.Roles.SingleAsync(role => role.Id == targetId)).Name);
+            Assert.Equal("Permissions.Users.View", (await saved.RoleClaims.SingleAsync(claim => claim.RoleId == targetId)).ClaimValue);
+        }
+    }
+
+    [PostgresMfaFact]
     public async Task PermissionRevokedAfterRoleMetadataSaveRollsBackCombinedMutation()
     {
         string tenantId = Guid.NewGuid().ToString();
@@ -456,18 +592,7 @@ public sealed class DomainMutationPostgresTests
         var fault = new MutationInterceptor();
         await using var provider = DomainTestServices.Provider(tenantId, actorId, Connection, identityInterceptor: fault);
         await DomainTestServices.MigrateAsync(provider);
-        string targetId;
-        await using (var seed = provider.CreateAsyncScope())
-        {
-            var actor = await DomainTestServices.AddUserAsync(seed.ServiceProvider, "actor@example.com", actorId);
-            var manager = await DomainTestServices.AddRoleAsync(seed.ServiceProvider, "Manager");
-            targetId = (await DomainTestServices.AddRoleAsync(seed.ServiceProvider, "Target")).Id;
-            var db = seed.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.UserRoles.Add(new ApplicationUserRole { UserId = actor.Id, RoleId = manager.Id });
-            db.RoleClaims.Add(new ApplicationRoleClaim
-            { RoleId = manager.Id, ClaimType = AppClaimTypes.Permission, ClaimValue = "Permissions.RoleClaims.Update" });
-            await db.SaveChangesAsync();
-        }
+        string targetId = await AddClaimManagerAndTargetAsync(provider, actorId);
         fault.AfterSave = async _ =>
         {
             await using var revoke = provider.CreateAsyncScope();
@@ -520,6 +645,20 @@ public sealed class DomainMutationPostgresTests
     {
         await using var scope = provider.CreateAsyncScope();
         await DomainTestServices.AddUserAsync(scope.ServiceProvider, $"actor-{actorId}@example.com", actorId);
+    }
+
+    private static async Task<string> AddClaimManagerAndTargetAsync(IServiceProvider provider, string actorId)
+    {
+        await using var seed = provider.CreateAsyncScope();
+        var actor = await DomainTestServices.AddUserAsync(seed.ServiceProvider, "actor@example.com", actorId);
+        var manager = await DomainTestServices.AddRoleAsync(seed.ServiceProvider, "Manager");
+        var target = await DomainTestServices.AddRoleAsync(seed.ServiceProvider, "Target");
+        var db = seed.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.UserRoles.Add(new ApplicationUserRole { UserId = actor.Id, RoleId = manager.Id });
+        db.RoleClaims.Add(new ApplicationRoleClaim
+        { RoleId = manager.Id, ClaimType = AppClaimTypes.Permission, ClaimValue = "Permissions.RoleClaims.Update" });
+        await db.SaveChangesAsync();
+        return target.Id;
     }
 
     private static async Task AssertEmailsAsync(IServiceProvider provider, string tenantId, string email)

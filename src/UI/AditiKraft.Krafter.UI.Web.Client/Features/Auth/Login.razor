@@ -54,6 +54,11 @@
                         <RadzenCheckBox @bind-Value="verification.UseRecoveryCode" Name="UseRecoveryCode" />
                         <RadzenLabel Component="UseRecoveryCode" Text="Use a recovery code" />
                     </div>
+                    @if (verification.UseRecoveryCode)
+                    {
+                        <p role="status">If this is your last code, keep it handy. Within five minutes of signing in, go to
+                            Account → Two-factor authentication and enter it again to replace a lost authenticator.</p>
+                    }
                     <RadzenButton ButtonType="ButtonType.Submit" Text="Verify" IsBusy="isBusy" />
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelVerification" Disabled="isBusy" />
                 </RadzenTemplateForm>

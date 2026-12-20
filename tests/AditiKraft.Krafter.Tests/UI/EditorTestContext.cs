@@ -44,7 +44,7 @@ internal sealed class EditorTestContext : IAsyncDisposable
         registrations.AddAuthorizationCore(PermissionRegistration.RegisterPermissionClaims);
         registrations.AddSingleton<AuthenticationStateProvider>(new EditorAuthenticationState(permissions ??
         [
-            "Permissions.UserRoles.View", "Permissions.UserRoles.Update",
+            "Permissions.UserRoles.View", "Permissions.UserRoles.Update", "Permissions.Roles.View",
             "Permissions.RoleClaims.View", "Permissions.RoleClaims.Update"
         ]));
         registrations.AddSingleton(new AppUrls());

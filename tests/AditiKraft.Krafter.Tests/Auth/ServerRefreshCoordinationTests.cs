@@ -318,5 +318,6 @@ public sealed class ServerRefreshCoordinationTests
         public Task<Response<LoginResponse>> GoogleAuthAsync(GoogleAuthRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task LogoutAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task RevokeSessionAsync(RevokeSessionRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

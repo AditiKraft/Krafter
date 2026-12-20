@@ -94,4 +94,10 @@ public class AuthCookieMiddleware(RequestDelegate next)
             context.Response.Body = originalBody;
         }
     }
+    internal static bool IsSignIn(HttpRequest request)
+    {
+        string path = request.Path.Value?.TrimEnd('/') ?? string.Empty;
+        return HttpMethods.IsPost(request.Method) && AuthPaths.Contains(path) &&
+            !path.Equals($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Refresh}", StringComparison.OrdinalIgnoreCase);
+    }
 }

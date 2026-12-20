@@ -14,10 +14,16 @@ namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class MalformedCookieLogoutTests
 {
+    public enum RequestOrigin { Missing, Same, Other }
+
     [Theory]
-    [InlineData(BlazorHostingMode.SplitHost)]
-    [InlineData(BlazorHostingMode.SingleHost)]
-    public async Task RealLogoutRouteClearsMissingMalformedAndOversizedCookies(BlazorHostingMode mode)
+    [InlineData(BlazorHostingMode.SplitHost, RequestOrigin.Missing)]
+    [InlineData(BlazorHostingMode.SingleHost, RequestOrigin.Missing)]
+    [InlineData(BlazorHostingMode.SplitHost, RequestOrigin.Same)]
+    [InlineData(BlazorHostingMode.SingleHost, RequestOrigin.Same)]
+    [InlineData(BlazorHostingMode.SplitHost, RequestOrigin.Other)]
+    [InlineData(BlazorHostingMode.SingleHost, RequestOrigin.Other)]
+    public async Task LogoutClearsMalformedCookiesOnlyForAllowedOriginsAsync(BlazorHostingMode mode, RequestOrigin origin)
     {
         int oversizedLength = new JwtSecurityTokenHandler().MaximumTokenSizeInBytes + 1;
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
@@ -46,7 +52,20 @@ public sealed class MalformedCookieLogoutTests
                 request.Headers.Add("Cookie", $"{StorageConstants.Local.RefreshToken}=placeholder" +
                     (token is null ? "" : $"; {StorageConstants.Local.AuthToken}={token}"));
 
+                if (origin != RequestOrigin.Missing)
+                {
+                    request.Headers.Add("Origin", origin == RequestOrigin.Same
+                        ? client.BaseAddress!.GetLeftPart(UriPartial.Authority)
+                        : "https://other.example.test");
+                }
+
                 using HttpResponseMessage response = await client.SendAsync(request);
+                if (origin == RequestOrigin.Other)
+                {
+                    Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                    Assert.False(response.Headers.Contains("Set-Cookie"));
+                    continue;
+                }
 
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 string[] deleted = response.Headers.GetValues("Set-Cookie").ToArray();

@@ -35,6 +35,41 @@ public sealed class LogoutFailureTests
 {
     private const string PublicFailure = "Unable to sign out. Please try again.";
 
+    [Fact]
+    public async Task ServerLogoutRevokesTheSessionBeforeClearingCookiesAndRetriesOnFailure()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var tokens = await scope.Tokens.GenerateTokensAndUpdateUser(await scope.AddUserAsync(), "test");
+        var storage = new Storage(tokens);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddHybridCache();
+        await using var provider = services.BuildServiceProvider();
+        using var http = new HttpClient(new RevokeTransport(tokens.Token)) { BaseAddress = new Uri("https://backend.example.test") };
+        var api = new ServerAuthApiService(RestService.For<IAuthApi>(http), storage,
+            provider.GetRequiredService<HybridCache>(), NullLogger<ServerAuthApiService>.Instance);
+
+        await Assert.ThrowsAsync<ApiException>(() => api.LogoutAsync(default));
+        Assert.Equal(tokens.Token, await storage.GetCachedAuthTokenAsync());
+        await api.LogoutAsync(default);
+        Assert.Null(await storage.GetCachedAuthTokenAsync());
+        Assert.Equal(1, storage.Clears);
+    }
+
+    private sealed class RevokeTransport(string expectedToken) : HttpMessageHandler
+    {
+        private int attempts;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("/api/tokens/revoke", request.RequestUri!.AbsolutePath);
+            var body = await request.Content!.ReadFromJsonAsync<RevokeSessionRequest>(cancellationToken);
+            Assert.Equal(expectedToken, body!.Token);
+            return new HttpResponseMessage(++attempts == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent)
+            { RequestMessage = request, Content = new StringContent("") };
+        }
+    }
+
     [Theory]
     [InlineData(BlazorHostingMode.SplitHost)]
     [InlineData(BlazorHostingMode.SingleHost)]

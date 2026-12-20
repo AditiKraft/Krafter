@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Claims;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
@@ -60,8 +61,9 @@ internal static class DomainTestServices
             else options.UseNpgsql(postgres);
             if (registryInterceptor is not null) options.AddInterceptors(registryInterceptor);
         });
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddIdentityCore<ApplicationUser>(options => options.User.RequireUniqueEmail = true)
-            .AddRoles<ApplicationRole>().AddEntityFrameworkStores<ApplicationDbContext>();
+            .AddRoles<ApplicationRole>().AddEntityFrameworkStores<ApplicationDbContext>().AddDefaultTokenProviders();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserMutationService, UserMutationService>();
         services.AddScoped<RolePermissionService>();

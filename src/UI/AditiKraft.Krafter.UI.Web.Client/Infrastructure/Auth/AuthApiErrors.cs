@@ -5,12 +5,16 @@ namespace AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
 
 public static class AuthApiErrors
 {
+    private const string Fallback = "Unable to complete authentication. Please try again.";
+
     public static async Task<Response> CallAsync(Func<Task<Response>> call, CancellationToken cancellationToken = default)
     {
         // Reuse transport handling for management responses that intentionally have no Data field.
         Response<Response> result = await CallAsync(async () =>
         {
             Response? response = await call();
+            if (response?.IsError == true && string.IsNullOrWhiteSpace(response.Message))
+                response.Message = Fallback;
             return response is null
                 ? Response<Response>.CustomError("Invalid server response. Please sign in again.", 502)
                 : Response<Response>.Success(response);
@@ -24,6 +28,8 @@ public static class AuthApiErrors
         try
         {
             Response<T>? response = await call();
+            if (response?.IsError == true && string.IsNullOrWhiteSpace(response.Message))
+                response.Message = Fallback;
             return response is null || (!response.IsError && response.Data is null)
                 ? Response<T>.CustomError("Invalid server response. Please sign in again.", 502)
                 : response;
@@ -31,6 +37,8 @@ public static class AuthApiErrors
         catch (ApiException ex)
         {
             // Preserve useful server feedback without logging secret-bearing request/response payloads.
+            int status = (int)ex.StatusCode;
+            if (status is >= 200 and < 300) status = 502;
             try
             {
                 if (!string.IsNullOrEmpty(ex.Content))
@@ -38,6 +46,8 @@ public static class AuthApiErrors
                     Response<T>? result = JsonSerializer.Deserialize<Response<T>>(ex.Content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                     if (result?.IsError == true)
                     {
+                        if (string.IsNullOrWhiteSpace(result.Message)) result.Message = Fallback;
+                        result.StatusCode = status;
                         return result;
                     }
                 }
@@ -45,8 +55,7 @@ public static class AuthApiErrors
             catch (JsonException)
             {
             }
-            int status = (int)ex.StatusCode;
-            return Response<T>.CustomError("Unable to complete authentication. Please try again.", status is >= 200 and < 300 ? 502 : status);
+            return Response<T>.CustomError(Fallback, status);
         }
         catch (JsonException)
         {

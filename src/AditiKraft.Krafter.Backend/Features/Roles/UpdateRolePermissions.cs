@@ -8,6 +8,7 @@ using AditiKraft.Krafter.Contracts.Common.Models;
 using AditiKraft.Krafter.Contracts.Contracts.Roles;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace AditiKraft.Krafter.Backend.Features.Roles;
 
@@ -37,12 +38,24 @@ public sealed class UpdateRolePermissions
                 };
             }
 
+            await using var transaction = await DomainTransaction.BeginAsync(db, cancellationToken);
             Response permissions = await permissionService.SynchronizeAsync(role.Id, request.Permissions, cancellationToken);
             if (permissions.IsError)
             {
                 return permissions;
             }
-            await db.SaveChangesAsync(cancellationToken);
+
+            // Disjoint claim changes still replace one set. Compete on the same row as RoleManager.UpdateAsync.
+            role.ConcurrencyStamp = Guid.NewGuid().ToString();
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Response.Conflict("The role changed. Reload its permissions and try again.");
+            }
 
             return new Response { Message = "Role permissions updated successfully" };
         }

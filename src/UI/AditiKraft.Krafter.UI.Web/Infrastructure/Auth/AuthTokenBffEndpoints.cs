@@ -43,9 +43,25 @@ public static class AuthTokenBffEndpoints
             return Results.Json(result, statusCode: result.StatusCode);
         }).RequireAuthorization();
         app.MapPost($"/{ApiRoutes.ApiPrefix}/{ApiRoutes.Tokens}/{RouteSegment.Logout}", async (
-            IAuthApiService api, CancellationToken cancellationToken) =>
+            HttpContext context, IAuthApiService api, CancellationToken cancellationToken) =>
         {
-            await api.LogoutAsync(cancellationToken);
+            string origin = context.Request.Headers.Origin.ToString();
+            if (!string.IsNullOrEmpty(origin) && !string.Equals(origin,
+                $"{context.Request.Scheme}://{context.Request.Host}", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Json(Response.Forbidden("Invalid request origin."), statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                await api.LogoutAsync(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                ex is Refit.ApiException or HttpRequestException or OperationCanceledException or Polly.ExecutionRejectedException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
             return Results.Ok();
         });
     }

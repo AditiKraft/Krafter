@@ -63,7 +63,7 @@ public class BlazorJwtBearerEvents(BlazorHostingMode hostingMode,
             return;
         }
 
-        string? cookieToken = context.Request.Cookies[StorageConstants.Local.AuthToken];
+        string? cookieToken = AuthSessionCookies.Read(context.Request, StorageConstants.Local.AuthToken);
 
         // Skip refresh logic for auth endpoints — just pass the cookie token through
         if (IsAuthEndpoint(context.Request.Path))
@@ -73,7 +73,7 @@ public class BlazorJwtBearerEvents(BlazorHostingMode hostingMode,
         }
 
         // Proactive token refresh for expired tokens during SSR/prerendering
-        string? refreshToken = context.Request.Cookies[StorageConstants.Local.RefreshToken];
+        string? refreshToken = AuthSessionCookies.Read(context.Request, StorageConstants.Local.RefreshToken);
         if (!string.IsNullOrEmpty(cookieToken) && AuthTokenService.NeedsRefresh(cookieToken) &&
             !string.IsNullOrWhiteSpace(refreshToken))
         {

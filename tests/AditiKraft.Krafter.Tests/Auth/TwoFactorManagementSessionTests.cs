@@ -1,16 +1,158 @@
 using System.Security.Claims;
+using AditiKraft.Krafter.Backend.Features.Auth;
 using AditiKraft.Krafter.Backend.Features.Auth.Common;
 using AditiKraft.Krafter.Backend.Features.Users;
 using AditiKraft.Krafter.Backend.Features.Users.Common;
 using AditiKraft.Krafter.Contracts.Common.Auth;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AditiKraft.Krafter.Tests.Auth;
 
 [Collection("MFA PostgreSQL")]
 public sealed class TwoFactorManagementSessionTests
 {
+    [Fact]
+    public async Task GoogleOnlyAccountCannotBeLockedThroughPasswordLoginAsync()
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        Assert.True((await scope.Users.RemovePasswordAsync(user)).Succeeded);
+        var unknown = await scope.Mfa.PasswordLoginAsync(new() { Email = "unknown@example.com", Password = "wrong" }, "test");
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            var rejected = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+            Assert.Equal(401, rejected.StatusCode);
+            Assert.Equal(unknown.Message, rejected.Message);
+            Assert.Null(rejected.Data);
+        }
+        Assert.Equal(0, (await scope.Db.Users.AsNoTracking().SingleAsync()).AccessFailedCount);
+        Assert.False(await scope.Users.IsLockedOutAsync(user));
+        Assert.True((await scope.GoogleLoginAsync(user.Id)).Data!.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlankManagementProofDoesNotSpendAttemptsAsync(bool google)
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        if (google) Assert.True((await scope.Users.RemovePasswordAsync(user)).Succeeded);
+        var principal = google
+            ? MfaHarness.Principal((await scope.GoogleLoginAsync(user.Id)).Data!.Tokens!)
+            : await harness.ManagementPrincipalAsync(scope, user.Id);
+        var proof = google ? await harness.EnrollmentEmailProofAsync(scope, user.Id, principal)
+            : new TwoFactorManagementRequest { Password = MfaHarness.Password };
+        var blank = new TwoFactorManagementRequest { Password = " ", Code = "\t", EnrollmentEmailId = proof.EnrollmentEmailId };
+        Assert.False(new TwoFactorManagementRequestValidator().Validate(blank).IsValid);
+        Assert.True((await scope.Mfa.BeginEnrollmentAsync(user.Id, blank, principal)).IsError);
+        Assert.Equal(0, user.AccessFailedCount);
+        if (google) Assert.Equal(0, (await scope.Db.TwoFactorChallenges.SingleAsync()).Attempts);
+
+        var setup = (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, principal)).Data!;
+        var input = new TwoFactorRequest { ChallengeId = setup.EnrollmentId, Code = " " };
+        Assert.Equal(400, (await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).StatusCode);
+        Assert.Equal(0, user.AccessFailedCount);
+        Assert.Equal(0, (await scope.Db.TwoFactorChallenges.SingleAsync()).Attempts);
+        input.Code = harness.Code(setup.SharedKey);
+        Assert.False((await scope.Mfa.ConfirmEnrollmentAsync(user.Id, input, principal)).IsError);
+
+        var current = await harness.ManagementPrincipalAsync(scope, user.Id);
+        blank.Password = MfaHarness.Password;
+        Assert.True((await scope.Mfa.DisableAsync(user.Id, blank, current)).IsError);
+        Assert.True((await scope.Mfa.RegenerateAsync(user.Id, blank, current)).IsError);
+        Assert.True((await scope.Mfa.BeginEnrollmentAsync(user.Id, blank, current)).IsError);
+        Assert.Equal(0, (await scope.Db.Users.AsNoTracking().SingleAsync()).AccessFailedCount);
+        Assert.Equal(10, await scope.Db.TwoFactorRecoveryCodes.CountAsync());
+        Assert.True((await scope.Mfa.DisableAsync(user.Id, new() { Code = "wrong" }, current)).IsError);
+        Assert.Equal(1, (await scope.Db.Users.AsNoTracking().SingleAsync()).AccessFailedCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LastRecoveryLoginCanOnlyStartOneReplacementInTheSameSessionAsync(bool google)
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        ClaimsPrincipal previous = await SpendAllButLastAsync(scope, user.Id, enrollment.Codes);
+        var proof = new TwoFactorManagementRequest { Code = enrollment.Codes[^1], UseRecoveryCode = true };
+        ClaimsPrincipal current = await LoginAsync(scope, user.Id, proof.Code, google);
+        var status = (await scope.Mfa.StatusAsync(user.Id, current)).Data!;
+        Assert.Equal(0, status.RecoveryCodesRemaining);
+        Assert.Equal(harness.Clock.GetUtcNow().AddMinutes(5), status.RecoveryReplacementExpiresAt);
+        Assert.Null((await scope.Mfa.StatusAsync(user.Id, previous)).Data!.RecoveryReplacementExpiresAt);
+        Assert.Equal(401, (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, previous)).StatusCode);
+        Assert.Equal(401, (await scope.Mfa.RegenerateAsync(user.Id, proof, current)).StatusCode);
+        Assert.Equal(401, (await scope.Mfa.DisableAsync(user.Id, proof, current)).StatusCode);
+
+        var setup = (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, current)).Data!;
+        Assert.True((await scope.Db.Users.SingleAsync()).TwoFactorEnabled);
+        Assert.Null((await scope.Mfa.StatusAsync(user.Id, current)).Data!.RecoveryReplacementExpiresAt);
+        Assert.Equal(401, (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, current)).StatusCode);
+        var confirmed = await scope.Mfa.ConfirmEnrollmentAsync(user.Id,
+            new() { ChallengeId = setup.EnrollmentId, Code = harness.Code(setup.SharedKey) }, current);
+        Assert.Equal(10, confirmed.Data!.Codes.Count);
+        Assert.False(await scope.Sessions.ValidateAsync(current));
+        harness.Clock.Advance(TimeSpan.FromSeconds(30));
+        var login = await scope.GoogleLoginAsync(user.Id);
+        var completed = await scope.Mfa.CompleteLoginAsync(new()
+            { ChallengeId = login.Data!.Challenge!.Id, Code = harness.Code(setup.SharedKey) }, "test");
+        Assert.False(completed.IsError);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinalCodeCannotSignInAgainOrReplaceAfterExpiryOrLogoutAsync(bool logout)
+    {
+        using var harness = new MfaHarness();
+        using MfaScope scope = harness.Scope();
+        var user = await scope.AddUserAsync();
+        var enrollment = await harness.EnrollAsync(scope, user);
+        await SpendAllButLastAsync(scope, user.Id, enrollment.Codes);
+        var proof = new TwoFactorManagementRequest { Code = enrollment.Codes[^1], UseRecoveryCode = true };
+        var primary = await scope.Mfa.PasswordLoginAsync(MfaHarness.PasswordRequest(), "test");
+        var signedIn = (await scope.Mfa.CompleteLoginAsync(new()
+            { ChallengeId = primary.Data!.Challenge!.Id, Code = proof.Code, UseRecoveryCode = true }, "test")).Data!;
+        var current = MfaHarness.Principal(signedIn);
+        var login = await scope.GoogleLoginAsync(user.Id);
+        Assert.Equal(400, (await scope.Mfa.CompleteLoginAsync(new()
+            { ChallengeId = login.Data!.Challenge!.Id, Code = proof.Code, UseRecoveryCode = true }, "test")).StatusCode);
+        Assert.Equal(401, (await scope.Mfa.BeginEnrollmentAsync(user.Id,
+            new() { Code = enrollment.Codes[0], UseRecoveryCode = true }, current)).StatusCode);
+        Assert.NotNull((await scope.Mfa.StatusAsync(user.Id, current)).Data!.RecoveryReplacementExpiresAt);
+
+        if (logout)
+        {
+            var revoke = ActivatorUtilities.CreateInstance<RevokeSession.Handler>(scope.Services);
+            await revoke.RevokeAsync(signedIn.Token, default);
+        }
+        else
+        {
+            harness.Clock.Advance(TimeSpan.FromMinutes(5));
+        }
+        Assert.Null((await scope.Mfa.StatusAsync(user.Id, current)).Data!.RecoveryReplacementExpiresAt);
+        Assert.Equal(401, (await scope.Mfa.BeginEnrollmentAsync(user.Id, proof, current)).StatusCode);
+        Assert.True(user.TwoFactorEnabled);
+        Assert.Empty(await scope.Db.TwoFactorRecoveryCodes.ToListAsync());
+    }
+
+    private static async Task<ClaimsPrincipal> SpendAllButLastAsync(MfaScope scope, string userId, IReadOnlyList<string> codes)
+    {
+        ClaimsPrincipal previous = await LoginAsync(scope, userId, codes[0], google: true);
+        for (int index = 1; index < codes.Count - 1; index++)
+            previous = await LoginAsync(scope, userId, codes[index], google: true);
+        Assert.Null((await scope.Mfa.StatusAsync(userId, previous)).Data!.RecoveryReplacementExpiresAt);
+        return previous;
+    }
+
     [Theory]
     [InlineData("setup", false)]
     [InlineData("confirm", false)]

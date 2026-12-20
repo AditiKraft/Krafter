@@ -123,6 +123,28 @@ public sealed class TwoFactorBlazorSessionTests
     }
 
     [Fact]
+    public async Task MessageLessManagementFailuresUseSafeFeedbackForReturnedAndThrownErrors()
+    {
+        const string fallback = "Unable to complete authentication. Please try again.";
+        var direct = await AuthApiErrors.CallAsync(() => Task.FromResult(new Response { IsError = true, StatusCode = 409 }));
+        Assert.True(direct.IsError);
+        Assert.Equal(409, direct.StatusCode);
+        Assert.Equal(fallback, direct.Message);
+
+        using var client = new HttpClient(new InvalidResponseTransport("""{"isError":true,"message":"  ","error":{"message":"private"}}""",
+            HttpStatusCode.ServiceUnavailable)) { BaseAddress = new Uri("https://api.example.com") };
+        ITwoFactorApi api = RestService.For<ITwoFactorApi>(client);
+        var status = await AuthApiErrors.CallAsync(() => api.StatusAsync());
+        Assert.True(status.IsError);
+        Assert.Equal(503, status.StatusCode);
+        Assert.Equal(fallback, status.Message);
+        var disabled = await AuthApiErrors.CallAsync(() => api.DisableAsync(new()));
+        Assert.True(disabled.IsError);
+        Assert.Equal(503, disabled.StatusCode);
+        Assert.Equal(fallback, disabled.Message);
+    }
+
+    [Fact]
     public async Task SuccessfulManagementResponsesDoNotRequireADataField()
     {
         using var client = new HttpClient(new InvalidResponseTransport("{}")) { BaseAddress = new Uri("https://api.example.com") };
@@ -275,7 +297,7 @@ public sealed class TwoFactorBlazorSessionTests
         }
     }
 
-    private sealed class InvalidResponseTransport(string body) : HttpMessageHandler
+    private sealed class InvalidResponseTransport(string body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => body switch
         {
@@ -283,7 +305,7 @@ public sealed class TwoFactorBlazorSessionTests
             "http-error" => Task.FromException<HttpResponseMessage>(new HttpRequestException("Simulated unavailable service.")),
             "resilience-timeout" => Task.FromException<HttpResponseMessage>(new Polly.Timeout.TimeoutRejectedException("Simulated timeout.")),
             "open-circuit" => Task.FromException<HttpResponseMessage>(new Polly.CircuitBreaker.BrokenCircuitException("Simulated open circuit.")),
-            _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            _ => Task.FromResult(new HttpResponseMessage(status)
             { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, "application/json") })
         };
     }

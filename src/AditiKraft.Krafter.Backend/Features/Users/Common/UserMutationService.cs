@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AditiKraft.Krafter.Backend.Common;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
@@ -41,9 +40,10 @@ public sealed class UserMutationService(
             return Response.BadRequest("One or more roles were not found in the current tenant.");
         }
 
-        if (roles.Any(roleId => roleId != basic.Id) && !await CanChangeRolesAsync(cancellationToken))
+        bool assignsAdditionalRoles = roles.Count > 1;
+        if (assignsAdditionalRoles && !await CanChangeRolesAsync(cancellationToken))
         {
-            return Response.Forbidden("You are not authorized to change user roles.");
+            return RoleChangeForbidden(changesRoles: true);
         }
 
         var user = new ApplicationUser
@@ -75,6 +75,9 @@ public sealed class UserMutationService(
                         : Response.BadRequest("An error occurred while creating user.");
 
                 cancellationToken.ThrowIfCancellationRequested();
+                if (assignsAdditionalRoles && !await CanChangeRolesAsync(cancellationToken))
+                    return RoleChangeForbidden(changesRoles: true);
+
                 await SyncRolesAsync(user.Id, roles, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
@@ -84,7 +87,8 @@ public sealed class UserMutationService(
                 return Response.Conflict(IdentityConflict.UserMessage);
             }
         }
-        await SendAccountEmailAsync(user, password, CancellationToken.None);
+        SendEmailRequestInput invitation = await AccountInvitation.CreateAsync(userManager, user, tenantGetterService.Tenant);
+        await jobService.EnqueueAsync(invitation, nameof(Jobs.SendEmailJob), CancellationToken.None);
         return Response.Success();
     }
 
@@ -115,20 +119,13 @@ public sealed class UserMutationService(
                 // Do not synchronize an unchanged submission: a concurrent removal must stay removed.
                 roles = null;
             }
-            else if (!await CanChangeRolesAsync(cancellationToken))
-            {
-                return Response.Forbidden("You are not authorized to change user roles.");
-            }
         }
 
-        bool changesLoginEmail = !string.Equals(userManager.NormalizeEmail(user.Email),
-            userManager.NormalizeEmail(request.Email), StringComparison.Ordinal);
-        if (changesLoginEmail && user.Id != currentUser.GetUserId() &&
-            !await CanChangeRolesAsync(cancellationToken))
-        {
-            // Changing another account's login email can transfer all of its existing permissions.
-            return Response.Forbidden("You are not authorized to change another user's login email.");
-        }
+        // Changing another account's login email can transfer all of its existing permissions.
+        bool changesAnotherLogin = user.Id != currentUser.GetUserId() && LoginEmailChanged(user.Email, request.Email);
+        bool requiresRoleAuthority = roles is not null || changesAnotherLogin;
+        if (requiresRoleAuthority && !await CanChangeRolesAsync(cancellationToken))
+            return RoleChangeForbidden(roles is not null);
 
         Response validation = await ValidateIdentifiersAsync(user, request.Email, cancellationToken);
         if (validation.IsError)
@@ -144,6 +141,10 @@ public sealed class UserMutationService(
         {
             return result;
         }
+
+        // The actor's authority may have been revoked while Identity or the registry was saving.
+        if (requiresRoleAuthority && !await CanChangeRolesAsync(cancellationToken))
+            return RoleChangeForbidden(roles is not null);
 
         if (roles is not null)
         {
@@ -183,6 +184,12 @@ public sealed class UserMutationService(
         bool emailChanged = email != previousEmail;
         if (emailChanged)
         {
+            if (LoginEmailChanged(previousEmail, email))
+            {
+                // Invalidate reset tokens and pending MFA proofs in the same Identity update.
+                user.SecurityStamp = Guid.NewGuid().ToString();
+                user.AuthenticationVersion++;
+            }
             user.Email = email;
             user.UserName = email;
         }
@@ -214,7 +221,16 @@ public sealed class UserMutationService(
             if (tenant is not null)
             {
                 tenant.AdminEmail = email;
-                await tenantDbContext.SaveChangesAsync(cancellationToken);
+                // Check for deletion even if a stale registry already has the requested address.
+                tenantDbContext.Entry(tenant).Property(t => t.AdminEmail).IsModified = true;
+                try
+                {
+                    await tenantDbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    return Response.Conflict("The tenant registry changed while the email was being synchronized.");
+                }
             }
         }
 
@@ -245,6 +261,13 @@ public sealed class UserMutationService(
     private async Task<bool> RolesExistAsync(HashSet<string> roles, CancellationToken cancellationToken)
         => await db.Roles.CountAsync(role => roles.Contains(role.Id), cancellationToken) == roles.Count;
 
+    private bool LoginEmailChanged(string? previous, string email)
+        => !string.Equals(userManager.NormalizeEmail(previous), userManager.NormalizeEmail(email), StringComparison.Ordinal);
+
+    private static Response RoleChangeForbidden(bool changesRoles)
+        => Response.Forbidden(changesRoles ? "You are not authorized to change user roles."
+            : "You are not authorized to change another user's login email.");
+
     private async Task<bool> CanChangeRolesAsync(CancellationToken cancellationToken)
     {
         if (!currentUser.IsAuthenticated() || string.IsNullOrWhiteSpace(currentUser.GetUserId()))
@@ -271,25 +294,5 @@ public sealed class UserMutationService(
         HashSet<string> existingIds = existingRoles.Select(role => role.RoleId).ToHashSet(StringComparer.Ordinal);
         db.UserRoles.AddRange(requestedRoles.Where(roleId => !existingIds.Contains(roleId))
             .Select(roleId => new ApplicationUserRole { RoleId = roleId, UserId = userId }));
-    }
-
-    private async Task SendAccountEmailAsync(ApplicationUser user, string password, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(user.Email))
-        {
-            return;
-        }
-
-        string loginUrl = $"{tenantGetterService.Tenant.TenantLink}/login";
-        HtmlEncoder html = HtmlEncoder.Default;
-        string emailBody = $"Hello {html.Encode(user.FirstName ?? string.Empty)} {html.Encode(user.LastName ?? string.Empty)},<br/><br/>" +
-                           "Your account has been created successfully.<br/><br/> " +
-                           $"Your username/email is:<br/>{html.Encode(user.UserName ?? string.Empty)}<br/><br/>" +
-                           $"Your password is:<br/>{html.Encode(password)}<br/><br/>" +
-                           $"Please <a href='{html.Encode(loginUrl)}'>click here</a> to log in.<br/><br/>" +
-                           $"Regards,<br/>{html.Encode(tenantGetterService.Tenant.Name ?? string.Empty)} Team";
-        await jobService.EnqueueAsync(
-            new SendEmailRequestInput { Email = user.Email, Subject = "Account Created", HtmlMessage = emailBody },
-            nameof(Jobs.SendEmailJob), cancellationToken);
     }
 }

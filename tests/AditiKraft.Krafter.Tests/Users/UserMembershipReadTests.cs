@@ -152,6 +152,15 @@ public sealed class UserMembershipReadTests
         {
             Assert.Empty(result.Data!);
         }
+
+        var members = await ActivatorUtilities.CreateInstance<GetUsersByRole.Handler>(request.ServiceProvider)
+            .GetByRoleAsync(assignedId, new GetRequestInput(), CancellationToken.None);
+        Assert.Equal(200, members.StatusCode);
+        Assert.Equal(change == "none" ? 1 : 0, members.Data!.TotalCount);
+        if (change == "none")
+            Assert.Equal(userId, Assert.Single(members.Data.Items).Id);
+        else
+            Assert.Empty(members.Data.Items);
     }
 
     private sealed class BeforeMembershipLookup : DbCommandInterceptor

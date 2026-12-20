@@ -34,6 +34,11 @@ public class AuthenticationService(
             if (expectedSessionVersion is null) ErrorMessage = null;
             try
             {
+                if (expectedSessionVersion is not null &&
+                    (!await tokenService.IsRejectedRefreshCurrentAsync() || !CanClearSession(expectedSessionVersion)))
+                {
+                    return false;
+                }
                 // Finish in-flight refresh/current-token writes before clearing cookies and storage.
                 // A failed BFF call must leave the current UI session available for a retry.
                 await apiService.LogoutAsync(CancellationToken.None);
@@ -124,6 +129,14 @@ public class AuthenticationService(
             { ChallengeId = PendingChallenge.Id, Code = code, UseRecoveryCode = recovery }, CancellationToken.None);
             if (response.IsError || response.Data is null)
             {
+                // A wrong code is retryable (400). A rejected challenge (401) needs a fresh primary sign-in.
+                if (response.StatusCode == 401)
+                {
+                    PendingChallenge = null;
+                    ErrorMessage = "Verification expired or is no longer valid. Start sign-in again.";
+                    return false;
+                }
+
                 ErrorMessage = response.Message ?? "Unable to verify this code.";
                 return false;
             }

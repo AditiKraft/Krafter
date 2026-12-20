@@ -7,11 +7,74 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 
 namespace AditiKraft.Krafter.Tests.Auth;
 
 public sealed class AuthStorageServiceServerTests
 {
+    [Theory]
+    [InlineData(true, "/api/tokens/refresh")]
+    [InlineData(false, "/api/tokens/refresh")]
+    [InlineData(true, "/users")]
+    [InlineData(false, "/users")]
+    public async Task LateRotationCannotSelectAnOldSessionAfterLogoutOrAnotherLogin(bool logout, string path)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var accessor = new HttpContextAccessor();
+        var storage = new AuthStorageServiceServer(accessor, provider.GetRequiredService<HybridCache>());
+        var jar = new Dictionary<string, string>();
+        HttpContext Request(string url)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Path = url;
+            context.Request.Method = url.StartsWith("/api/", StringComparison.Ordinal) ? "POST" : "GET";
+            context.Request.Headers.Cookie = string.Join("; ", jar.Select(x => $"{x.Key}={x.Value}"));
+            accessor.HttpContext = context;
+            return context;
+        }
+        void Receive(HttpContext context)
+        {
+            foreach (string? header in context.Response.Headers.SetCookie)
+            {
+                var cookie = SetCookieHeaderValue.Parse(header!);
+                if (cookie.Value.HasValue && cookie.Value.Length > 0)
+                    jar[cookie.Name.ToString()] = cookie.Value.ToString();
+                else
+                    jar.Remove(cookie.Name.ToString());
+            }
+        }
+
+        Guid firstId = Guid.NewGuid();
+        TokenResponse original = TokenTestData.Create(expired: true, sessionId: firstId);
+        HttpContext login = Request("/api/tokens");
+        await storage.CacheAuthTokens(original);
+        Receive(login);
+        HttpContext delayed = Request(path);
+        Assert.Equal(original.Token, await storage.GetCachedAuthTokenAsync());
+        TokenResponse refreshed = TokenTestData.Create(sessionId: firstId);
+        await storage.CacheAuthTokens(refreshed);
+        Assert.Contains(delayed.Response.Headers.SetCookie, header => header!.Contains(refreshed.RefreshToken, StringComparison.Ordinal));
+
+        HttpContext change = Request(logout ? "/api/tokens/logout" : "/api/two-factor/login");
+        TokenResponse? expected = logout ? null : TokenTestData.Create(sessionId: Guid.NewGuid());
+        if (expected is null) await storage.ClearCacheAsync();
+        else await storage.CacheAuthTokens(expected);
+        Receive(change);
+        Receive(delayed);
+
+        Request("/api/tokens/current");
+        Assert.Equal(expected?.Token, await storage.GetCachedAuthTokenAsync());
+        Assert.Equal(expected?.RefreshToken, await storage.GetCachedRefreshTokenAsync());
+        HttpContext cleanup = Request("/api/tokens/logout");
+        await storage.ClearCacheAsync();
+        Receive(cleanup);
+        Assert.Empty(jar);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("malformed")]

@@ -53,8 +53,10 @@ public class RefitAuthHandler(
         // Send request
         HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
 
-        // Handle 401 for non-public paths - attempt refresh and retry once
-        if (response.StatusCode == HttpStatusCode.Unauthorized && !isPublicPath)
+        // A management 401 can mean a failed proof that already counted against the account.
+        // Never resubmit it automatically, especially after a different session replaces the token.
+        bool isMfaMutation = request.Method == HttpMethod.Post && request.Headers.Contains("X-Krafter-Mfa");
+        if (response.StatusCode == HttpStatusCode.Unauthorized && !isPublicPath && !isMfaMutation)
         {
             string? rejectedToken = accessToken;
             try

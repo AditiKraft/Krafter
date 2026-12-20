@@ -28,7 +28,7 @@ public sealed class EmailTemplateEncodingTests
     private const string TenantName = "<a href='https://e.test'>Team</a>";
 
     [Fact]
-    public async Task AccountEmailTreatsValidMarkupNamesAsTextAndKeepsItsLoginLinkAndPassword()
+    public async Task AccountEmailTreatsValidMarkupNamesAsTextAndSendsASingleUseSetupLink()
     {
         await using var context = new IdentityTestContext();
         await context.AddRoleAsync(RoleConstants.Basic);
@@ -51,10 +51,7 @@ public sealed class EmailTemplateEncodingTests
         SendEmailRequestInput message = Assert.Single(context.Jobs.Emails);
         Assert.Equal(request.Email, message.Email);
         AssertEncodedNames(message.HtmlMessage);
-        Assert.Equal(context.Tenant.Tenant.TenantLink + "/login", ReadOnlyAnchor(message.HtmlMessage));
-        string password = ReadTextAfter(message.HtmlMessage, "Your password is:<br/>");
-        Assert.Equal(16, password.Length);
-        Assert.True(await context.Users.CheckPasswordAsync(await context.Db.Users.SingleAsync(), password));
+        await AssertInvitationAsync(context.Users, await context.Db.Users.SingleAsync(), context.Tenant.Tenant.TenantLink, message);
     }
 
     [Fact]
@@ -111,7 +108,7 @@ public sealed class EmailTemplateEncodingTests
     }
 
     [Fact]
-    public async Task WelcomeEmailEncodesIdentityTextAndKeepsItsLoginLinkAndDeliveredPassword()
+    public async Task WelcomeEmailEncodesIdentityTextAndSendsASingleUseSetupLink()
     {
         var services = new ServiceCollection();
         DomainTestServices.Register(services, "mail-tenant");
@@ -128,11 +125,8 @@ public sealed class EmailTemplateEncodingTests
         Assert.Equal(tenant.Tenant.AdminEmail, message.Email);
         Assert.Contains(HtmlEncoder.Default.Encode(tenant.Tenant.AdminEmail), message.HtmlMessage);
         Assert.DoesNotContain(tenant.Tenant.AdminEmail, message.HtmlMessage);
-        Assert.Equal(tenant.Tenant.TenantLink + "/login", ReadOnlyAnchor(message.HtmlMessage));
-        string password = ReadTextAfter(message.HtmlMessage, "Password: ");
-        Assert.Equal(16, password.Length);
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        Assert.True(await users.CheckPasswordAsync((await users.FindByEmailAsync(tenant.Tenant.AdminEmail))!, password));
+        await AssertInvitationAsync(users, (await users.FindByEmailAsync(tenant.Tenant.AdminEmail))!, tenant.Tenant.TenantLink, message);
     }
 
     private static void AssertEncodedNames(string html)
@@ -152,14 +146,16 @@ public sealed class EmailTemplateEncodingTests
         return WebUtility.HtmlDecode(anchor.Groups[1].Value);
     }
 
-    private static string ReadTextAfter(string html, string prefix)
+    private static async Task AssertInvitationAsync(UserManager<ApplicationUser> users, ApplicationUser user,
+        string tenantLink, SendEmailRequestInput message)
     {
-        int start = html.IndexOf(prefix, StringComparison.Ordinal);
-        Assert.True(start >= 0);
-        start += prefix.Length;
-        int end = html.IndexOf("<br", start, StringComparison.Ordinal);
-        Assert.True(end > start);
-        return WebUtility.HtmlDecode(html[start..end]);
+        Assert.DoesNotContain("Password:", message.HtmlMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Your password is", message.HtmlMessage);
+        var link = new Uri(ReadOnlyAnchor(message.HtmlMessage));
+        Assert.Equal(tenantLink + "/account/reset-password", link.GetLeftPart(UriPartial.Path));
+        string token = QueryHelpers.ParseQuery(link.Query)["Token"].ToString();
+        Assert.True((await users.ResetPasswordAsync(user, token, "FirstPassword1!")).Succeeded);
+        Assert.False((await users.ResetPasswordAsync(user, token, "DifferentPassword1!")).Succeeded);
     }
 
     private sealed class RecordingJobs : IJobService

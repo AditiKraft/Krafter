@@ -194,6 +194,7 @@ public sealed class LoginFailureRenderingTests
                 Assert.Equal("test-recovery-code", page.Authentication.VerifiedCode);
                 Assert.True(page.Authentication.VerifiedWithRecoveryCode);
                 Assert.Empty(request.Code);
+                Assert.False(request.UseRecoveryCode);
                 Assert.Equal("/account/two-factor?tab=codes#help", page.Navigation.Target);
             }
             Assert.Null(page.Authentication.PendingChallenge);
@@ -213,7 +214,12 @@ public sealed class LoginFailureRenderingTests
             input.Password = "accepted-password";
             await page.Form.Submit.InvokeAsync(input);
             Assert.Empty(input.Password);
+            TwoFactorRequest verification = page.VerificationForm.Data;
+            verification.UseRecoveryCode = true;
+            verification.Code = "unsent-recovery-code";
             await page.CancelVerificationButton.Click.InvokeAsync(new MouseEventArgs());
+            Assert.Empty(verification.Code);
+            Assert.False(verification.UseRecoveryCode);
             Assert.Equal("alice@example.test", page.Component.TokenRequestInput.Email);
             Assert.Empty(page.Component.TokenRequestInput.Password);
         });

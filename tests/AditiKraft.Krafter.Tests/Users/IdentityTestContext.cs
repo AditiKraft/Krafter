@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using AditiKraft.Krafter.Backend.Common.Auth;
 using AditiKraft.Krafter.Backend.Common.Tenants;
 using AditiKraft.Krafter.Backend.Features.Roles.Common;
@@ -29,9 +30,10 @@ internal sealed class IdentityTestContext : IAsyncDisposable
         services.AddSingleton<ITenantGetterService>(p => p.GetRequiredService<CurrentTenantService>());
         services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase(databaseName));
         services.AddDbContext<TenantDbContext>(options => options.UseInMemoryDatabase($"{databaseName}-tenants"));
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddIdentityCore<ApplicationUser>()
             .AddRoles<ApplicationRole>()
-            .AddEntityFrameworkStores<ApplicationDbContext>();
+            .AddEntityFrameworkStores<ApplicationDbContext>().AddDefaultTokenProviders();
         services.AddSingleton<RecordingJobService>();
         services.AddSingleton<IJobService>(p => p.GetRequiredService<RecordingJobService>());
         services.AddScoped<IUserService, UserService>();

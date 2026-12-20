@@ -80,6 +80,7 @@ namespace AditiKraft.Krafter.Backend.Migrations.TenantDb
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean");
 
                     b.Property<string>("Name")

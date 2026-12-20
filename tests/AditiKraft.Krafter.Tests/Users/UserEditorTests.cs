@@ -91,15 +91,17 @@ public sealed class UserEditorTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task ProfileOnlyEditorCannotSubmitMembershipChanges(bool canView, bool canUpdate)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task ProfileOnlyEditorCannotSubmitMembershipChanges(bool canView, bool canUpdate, bool canViewCatalog)
     {
         string[] permissions =
         [
             .. canView ? new[] { "Permissions.UserRoles.View" } : [],
-            .. canUpdate ? new[] { "Permissions.UserRoles.Update" } : []
+            .. canUpdate ? new[] { "Permissions.UserRoles.Update" } : [],
+            .. canViewCatalog ? new[] { "Permissions.Roles.View" } : []
         ];
         await using var editor = new EditorTestContext(permissions);
         HtmlRootComponent root = await RenderAsync(editor);
@@ -117,6 +119,7 @@ public sealed class UserEditorTests
         Assert.Empty(saved.Roles);
         Assert.Equal("Profile only", saved.FirstName);
         Assert.Equal(canView ? 1 : 0, editor.Users.LoadCount);
+        Assert.Equal(0, editor.Roles.LoadCount);
     }
 
     [Fact]

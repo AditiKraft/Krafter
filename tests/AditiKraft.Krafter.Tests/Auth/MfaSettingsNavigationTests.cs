@@ -25,6 +25,67 @@ public sealed class MfaSettingsNavigationTests
     private static readonly string[] TestCodes = Enumerable.Range(0, 10).Select(index => $"test-recovery-code-{index:00}").ToArray();
     private const string SignInButton = "I saved my codes — sign in again";
 
+    [Theory]
+    [InlineData(false, true, "Set up authenticator", "Enter your current password.")]
+    [InlineData(false, false, "Set up authenticator", "enter the code from your email.")]
+    [InlineData(true, true, "Replace authenticator", "Enter your authenticator or recovery code.")]
+    [InlineData(true, true, "Generate new recovery codes", "Enter your authenticator or recovery code.")]
+    [InlineData(true, true, "Disable two-factor authentication", "Enter your authenticator or recovery code.")]
+    public async Task BlankManagementProofStopsBeforeConfirmationOrApiCall(bool enabled, bool hasPassword, string action, string message)
+    {
+        await using var page = new SettingsPage(enabled, hasPassword);
+        await page.RenderAsync();
+        if (!hasPassword) await page.ClickAsync("Send verification code");
+        if (enabled) await page.EnterManagementCodeAsync("  ");
+        await page.ClickAsync(action).WaitAsync(Timeout);
+        await page.RunAsync(() =>
+        {
+            Assert.Contains(message, page.Root.ToHtmlString());
+            return Task.CompletedTask;
+        });
+        Assert.Null(page.Api.ManagementCode);
+        Assert.Equal(0, page.Api.RegenerationCount);
+        Assert.Equal(0, page.Api.DisableCount);
+        Assert.True(await page.CanNavigateAsync());
+    }
+
+    [Fact]
+    public async Task BlankSetupConfirmationKeepsTheSetupWithoutCallingTheApi()
+    {
+        await using var page = new SettingsPage(enabled: false);
+        await page.RenderAsync();
+        await page.BeginPasswordSetupAsync();
+        await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+        Assert.False(page.Api.SecretRequestStarted.Task.IsCompleted);
+        await page.RunAsync(() =>
+        {
+            Assert.Contains("Enter your six-digit authenticator code.", page.Root.ToHtmlString());
+            Assert.Equal("test-enrollment", page.Form.Data.ChallengeId);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task FinalRecoveryLoginShowsReplacementDeadlineAndRestrictsOtherActions()
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(5);
+        await using var page = new SettingsPage(enabled: true, recoveryDeadline: deadline);
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            Assert.Contains("You signed in with your last recovery code.", page.Root.ToHtmlString());
+            Assert.Contains(deadline.ToLocalTime().ToString("T"), System.Net.WebUtility.HtmlDecode(page.Root.ToHtmlString()));
+            await page.CheckBox("ManagementRecovery").ValueChanged.InvokeAsync(true);
+            Assert.True(page.Button("Generate new recovery codes").Disabled);
+            Assert.True(page.Button("Disable two-factor authentication").Disabled);
+            Assert.False(page.Button("Replace authenticator").Disabled);
+        });
+        await page.EnterManagementCodeAsync("test-final-code");
+        await page.ClickAsync("Replace authenticator");
+        Assert.True(page.Api.UsedRecoveryCode);
+        Assert.Equal("test-final-code", page.Api.ManagementCode);
+    }
+
     [Fact]
     public async Task GoogleOnlyEnrollmentSubmitsTheEmailedCodeAndBrowserHandleTogether()
     {
@@ -51,8 +112,8 @@ public sealed class MfaSettingsNavigationTests
         Task operation;
         if (enrollment)
         {
-            await page.ClickAsync("Set up authenticator");
-            operation = await page.StartAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+            await page.BeginPasswordSetupAsync();
+            operation = await page.StartAsync(page.ConfirmSetupAsync);
         }
         else
         {
@@ -118,6 +179,7 @@ public sealed class MfaSettingsNavigationTests
     {
         await using var page = new SettingsPage(enabled: true);
         await page.RenderAsync();
+        await page.EnterManagementCodeAsync();
         Task operation = await page.StartAsync(() => page.Button("Generate new recovery codes").Click.InvokeAsync(new MouseEventArgs()));
         Assert.False(await page.CanNavigateAsync());
         await page.RunAsync(() => { page.Dialogs.Close(false); return Task.CompletedTask; });
@@ -159,10 +221,58 @@ public sealed class MfaSettingsNavigationTests
             Assert.DoesNotContain("Recovery codes remaining: 1", page.Root.ToHtmlString());
             Assert.DoesNotContain("Scan with your authenticator", page.Root.ToHtmlString());
             Assert.Empty(page.TextBox("ManagementCode").Value);
+            Assert.False(page.CheckBox("ManagementRecovery").Value);
             Assert.False(page.Button("Replace authenticator").IsBusy);
             return Task.CompletedTask;
         });
         Assert.True(await page.CanNavigateAsync());
+    }
+
+    [Theory]
+    [InlineData(401, "Setup expired. Begin setup again.")]
+    [InlineData(400, "Invalid code. Check your authenticator and try again.")]
+    [InlineData(503, "Unable to reach the server. Please try again.")]
+    public async Task ConfirmationClearsOnlyAnUnusableSetupAsync(int status, string message)
+    {
+        await using var page = new SettingsPage(enabled: true);
+        await page.RenderAsync();
+        await page.RunAsync(async () =>
+        {
+            await page.TextBox("ManagementCode").ValueChanged.InvokeAsync("test-final-recovery-code");
+            await page.CheckBox("ManagementRecovery").ValueChanged.InvokeAsync(true);
+            Assert.Contains("uses your last recovery code, even if you cancel", page.Root.ToHtmlString());
+        });
+        await page.ClickAsync("Replace authenticator");
+        page.Api.SecretResponse = () => Task.FromResult(Response<RecoveryCodesResponse>.CustomError(message, status));
+        TwoFactorRequest request = page.Form.Data;
+        request.Code = "012345";
+        await page.RunAsync(() => page.Form.Submit.InvokeAsync(request));
+
+        Assert.Empty(request.Code);
+        Assert.Empty(page.Api.CancellationIds);
+        Assert.True(await page.CanNavigateAsync());
+        await page.RunAsync(() =>
+        {
+            string html = page.Root.ToHtmlString();
+            Assert.Contains(message, html);
+            if (status == 401)
+            {
+                Assert.Empty(request.ChallengeId);
+                Assert.Equal(1, page.Api.StatusCount);
+                Assert.Contains("Recovery codes remaining: 0", html);
+                Assert.DoesNotContain("test-key", html);
+                Assert.DoesNotContain("Scan with your authenticator", html);
+                Assert.False(page.CheckBox("ManagementRecovery").Value);
+            }
+            else
+            {
+                Assert.Equal("test-enrollment", request.ChallengeId);
+                Assert.Equal(0, page.Api.StatusCount);
+                Assert.Contains("test-key", html);
+                Assert.False(page.Button("Verify and enable").IsBusy);
+            }
+            return Task.CompletedTask;
+        });
     }
 
     [Fact]
@@ -170,6 +280,7 @@ public sealed class MfaSettingsNavigationTests
     {
         await using var page = new SettingsPage(enabled: true);
         await page.RenderAsync();
+        await page.EnterManagementCodeAsync();
         await page.ClickAsync("Replace authenticator");
         page.Api.CancelResponse = Response.CustomError("Unable to cancel setup. Please try again.", 503);
 
@@ -198,8 +309,11 @@ public sealed class MfaSettingsNavigationTests
         });
     }
 
-    [Fact]
-    public async Task FailedStatusRefreshAfterCancelDoesNotRestoreTheConsumedRecoveryCodeCount()
+    [Theory]
+    [InlineData("Unable to load account security. Please try again.")]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task FailedStatusRefreshAfterCancelDoesNotRestoreTheConsumedRecoveryCodeCount(string? message)
     {
         await using var page = new SettingsPage(enabled: true);
         await page.RenderAsync();
@@ -232,7 +346,7 @@ public sealed class MfaSettingsNavigationTests
             {
                 IsError = true,
                 StatusCode = 503,
-                Message = "Unable to load account security. Please try again.",
+                Message = message,
                 Data = new(true, 1, true)
             });
             await pending.WaitAsync(Timeout);
@@ -241,8 +355,8 @@ public sealed class MfaSettingsNavigationTests
         await page.RunAsync(() =>
         {
             Assert.Contains("role=\"alert\"", page.Root.ToHtmlString());
-            Assert.Contains("Unable to load account security. Please try again.", page.Root.ToHtmlString());
-            Assert.Contains("Account security is unavailable. Reload this page to try again.", page.Root.ToHtmlString());
+            Assert.Contains(string.IsNullOrWhiteSpace(message) ? "Unable to complete authentication. Please try again." : message,
+                page.Root.ToHtmlString());
             Assert.DoesNotContain("Loading account security", page.Root.ToHtmlString());
             Assert.DoesNotContain("Recovery codes remaining:", page.Root.ToHtmlString());
             Assert.DoesNotContain("Scan with your authenticator", page.Root.ToHtmlString());
@@ -250,6 +364,16 @@ public sealed class MfaSettingsNavigationTests
         });
         Assert.Null(page.Guard.BlockingMessage);
         Assert.True(await page.CanNavigateAsync());
+        page.Api.StatusResponse = null;
+        await page.ClickAsync("Retry loading account security");
+        Assert.Equal(2, page.Api.StatusCount);
+        await page.RunAsync(() =>
+        {
+            Assert.Contains("Recovery codes remaining: 0", page.Root.ToHtmlString());
+            Assert.DoesNotContain("Retry loading account security", page.Root.ToHtmlString());
+            Assert.DoesNotContain("test-key", page.Root.ToHtmlString());
+            return Task.CompletedTask;
+        });
     }
 
     [Theory]
@@ -264,15 +388,16 @@ public sealed class MfaSettingsNavigationTests
         if (operation == "setup")
         {
             page.Api.SetupResponse = () => Task.FromResult(Response<TwoFactorSetupResponse>.CustomError("Unable to reach the server.", 503));
-            await page.ClickAsync("Set up authenticator");
+            await page.BeginPasswordSetupAsync();
         }
         else if (operation == "confirm")
         {
-            await page.ClickAsync("Set up authenticator");
-            await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+            await page.BeginPasswordSetupAsync();
+            await page.ConfirmSetupAsync();
         }
         else
         {
+            await page.EnterManagementCodeAsync();
             Task pending = await page.StartAsync(() => page.Button("Generate new recovery codes").Click.InvokeAsync(new MouseEventArgs()));
             await page.RunAsync(() => { page.Dialogs.Close(true); return Task.CompletedTask; });
             await pending.WaitAsync(Timeout);
@@ -293,8 +418,8 @@ public sealed class MfaSettingsNavigationTests
     {
         await using var page = new SettingsPage(enabled: false);
         await page.RenderAsync();
-        await page.ClickAsync("Set up authenticator");
-        await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+        await page.BeginPasswordSetupAsync();
+        await page.ConfirmSetupAsync();
         page.JavaScript.FailDownloads = true;
         await page.ClickAsync("Download recovery codes");
         Assert.False(await page.CanNavigateAsync());
@@ -330,8 +455,8 @@ public sealed class MfaSettingsNavigationTests
         await page.RenderAsync();
         var response = new TaskCompletionSource<Response<RecoveryCodesResponse>>(TaskCreationOptions.RunContinuationsAsynchronously);
         page.Api.SecretResponse = () => response.Task;
-        await page.ClickAsync("Set up authenticator");
-        Task operation = await page.StartAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+        await page.BeginPasswordSetupAsync();
+        Task operation = await page.StartAsync(page.ConfirmSetupAsync);
         try
         {
             await page.Api.SecretRequestStarted.Task.WaitAsync(Timeout);
@@ -390,6 +515,7 @@ public sealed class MfaSettingsNavigationTests
     {
         await using var page = new SettingsPage(enabled: true);
         await page.RenderAsync();
+        await page.EnterManagementCodeAsync();
         Task pending = await page.StartAsync(() => page.Button("Disable two-factor authentication").Click.InvokeAsync(new MouseEventArgs()));
         await page.RunAsync(() => { page.Dialogs.Close(true); return Task.CompletedTask; });
         await pending.WaitAsync(Timeout);
@@ -402,8 +528,8 @@ public sealed class MfaSettingsNavigationTests
     {
         await using var page = new SettingsPage(enabled: false);
         await page.RenderAsync();
-        await page.ClickAsync("Set up authenticator");
-        await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+        await page.BeginPasswordSetupAsync();
+        await page.ConfirmSetupAsync();
         await page.RunAsync(() => page.CheckBox("RecoveryCodesSaved").ValueChanged.InvokeAsync(true));
         page.Authentication.FailLogout = true;
 
@@ -437,6 +563,7 @@ public sealed class MfaSettingsNavigationTests
         await using var page = new SettingsPage(enabled: true);
         await page.RenderAsync();
         page.Authentication.FailLogout = true;
+        await page.EnterManagementCodeAsync();
         Task pending = await page.StartAsync(() => page.Button("Disable two-factor authentication").Click.InvokeAsync(new MouseEventArgs()));
         await page.RunAsync(() => { page.Dialogs.Close(true); return Task.CompletedTask; });
         await pending.WaitAsync(Timeout);
@@ -465,8 +592,8 @@ public sealed class MfaSettingsNavigationTests
         try
         {
             await page.RenderAsync();
-            await page.ClickAsync("Set up authenticator");
-            await page.RunAsync(() => page.Form.Submit.InvokeAsync(page.Form.Data));
+            await page.BeginPasswordSetupAsync();
+            await page.ConfirmSetupAsync();
             Assert.NotNull(page.Guard.BlockingMessage);
         }
         finally
@@ -490,7 +617,7 @@ public sealed class MfaSettingsNavigationTests
         public DialogService Dialogs { get; }
         public HtmlRootComponent Root { get; private set; }
 
-        public SettingsPage(bool enabled, bool hasPassword = true)
+        public SettingsPage(bool enabled, bool hasPassword = true, DateTimeOffset? recoveryDeadline = null)
         {
             Authentication = new Authentication(Navigation, Guard);
             var registrations = new ServiceCollection();
@@ -502,7 +629,11 @@ public sealed class MfaSettingsNavigationTests
             registrations.AddSingleton(Guard);
             registrations.AddSingleton(Notifications);
             registrations.AddSingleton<DialogService>();
-            registrations.AddSingleton<CapturingActivator>(provider => new CapturingActivator(provider, enabled, hasPassword));
+            var initialStatus = new TwoFactorStatusResponse(enabled, recoveryDeadline is null ? 1 : 0, hasPassword)
+            {
+                RecoveryReplacementExpiresAt = recoveryDeadline
+            };
+            registrations.AddSingleton<CapturingActivator>(provider => new CapturingActivator(provider, initialStatus));
             registrations.AddSingleton<IComponentActivator>(provider => provider.GetRequiredService<CapturingActivator>());
             services = registrations.BuildServiceProvider();
             Dialogs = services.GetRequiredService<DialogService>();
@@ -518,6 +649,19 @@ public sealed class MfaSettingsNavigationTests
         public Task RunAsync(Func<Task> action) => renderer.Dispatcher.InvokeAsync(action);
         public Task RenderAsync() => RunAsync(async () => Root = await renderer.RenderComponentAsync<TwoFactorSettings>());
         public Task ClickAsync(string text) => RunAsync(() => Button(text).Click.InvokeAsync(new MouseEventArgs()));
+        public Task EnterManagementCodeAsync(string code = "012345") => RunAsync(() => TextBox("ManagementCode").ValueChanged.InvokeAsync(code));
+
+        public async Task BeginPasswordSetupAsync()
+        {
+            await RunAsync(() => components.All.OfType<RadzenPassword>().Last().ValueChanged.InvokeAsync("test-password"));
+            await ClickAsync("Set up authenticator");
+        }
+
+        public Task ConfirmSetupAsync() => RunAsync(() =>
+        {
+            Form.Data.Code = "012345";
+            return Form.Submit.InvokeAsync(Form.Data);
+        });
 
         public async Task<Task> StartAsync(Func<Task> action)
         {
@@ -552,7 +696,7 @@ public sealed class MfaSettingsNavigationTests
         }
     }
 
-    private sealed class CapturingActivator(IServiceProvider services, bool enabled, bool hasPassword) : IComponentActivator
+    private sealed class CapturingActivator(IServiceProvider services, TwoFactorStatusResponse initialStatus) : IComponentActivator
     {
         public List<IComponent> All { get; } = [];
         public IComponent CreateInstance(Type componentType)
@@ -562,7 +706,7 @@ public sealed class MfaSettingsNavigationTests
             {
                 // Initial browser-only status loading is replaced with a fixture; all user event handlers remain real.
                 typeof(TwoFactorSettings).GetField("status", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(component, new TwoFactorStatusResponse(enabled, 1, hasPassword));
+                    .SetValue(component, initialStatus);
             }
             All.Add(component);
             return component;

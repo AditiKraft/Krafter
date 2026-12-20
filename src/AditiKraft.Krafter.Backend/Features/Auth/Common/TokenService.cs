@@ -49,30 +49,21 @@ public class TokenService(
             throw new InvalidOperationException("MFA proof is required before token issuance.");
         }
 
+        sessionId ??= Guid.NewGuid().ToString("N");
         string token = GenerateJwt(user, ipAddress, authenticatedAt, method, mfaVerified, googleVerifiedEmail, sessionId);
-        bool newTone = false;
         UserRefreshToken? tokenResponse =
             await applicationDbContext.UserRefreshTokens.FirstOrDefaultAsync(x => x.UserId == user.Id, cancellationToken);
         if (tokenResponse is null)
         {
-            newTone = true;
             tokenResponse = new UserRefreshToken { UserId = user.Id };
+            applicationDbContext.UserRefreshTokens.Add(tokenResponse);
         }
 
-        tokenResponse.RefreshToken = GenerateRefreshToken();
+        tokenResponse.RefreshToken = $"{sessionId}.{Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}";
         tokenResponse.RefreshTokenExpiryTime =
             DateTime.UtcNow.AddDays(_jwtSettings.RefreshTokenExpirationInDays).AddMinutes(-1);
         tokenResponse.TokenExpiryTime =
             DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes).AddMinutes(-1);
-        ;
-        if (newTone)
-        {
-            applicationDbContext.UserRefreshTokens.Add(tokenResponse);
-        }
-        else
-        {
-            applicationDbContext.UserRefreshTokens.Update(tokenResponse);
-        }
 
         Response<List<string>>? permissions = await userService.GetPermissionsAsync(user.Id, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
@@ -80,10 +71,10 @@ public class TokenService(
             tokenResponse.TokenExpiryTime, permissions?.Data ?? new List<string>());
     }
 
-    private string GenerateJwt(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string? sessionId) =>
+    private string GenerateJwt(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string sessionId) =>
         GenerateEncryptedToken(GetSigningCredentials(), GetClaims(user, ipAddress, authenticatedAt, method, mfaVerified, googleVerifiedEmail, sessionId));
 
-    private IEnumerable<Claim> GetClaims(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string? sessionId)
+    private IEnumerable<Claim> GetClaims(ApplicationUser user, string ipAddress, long? authenticatedAt, string method, bool mfaVerified, string? googleVerifiedEmail, string sessionId)
     {
         var claims = new List<Claim>
         {
@@ -92,7 +83,7 @@ public class TokenService(
             new(AppClaimTypes.AuthenticationVersion, user.AuthenticationVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(AppClaimTypes.AuthenticationTime, (authenticatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new(AppClaimTypes.AuthenticationMethod, method),
-            new(AppClaimTypes.SessionId, sessionId ?? Guid.NewGuid().ToString("N")),
+            new(AppClaimTypes.SessionId, sessionId),
             new(AppClaimTypes.Mfa, mfaVerified ? "true" : "false"),
             new(ClaimTypes.Email, user.Email!),
             new(AppClaimTypes.Fullname, $"{user.FirstName} {user.LastName}"),
@@ -106,14 +97,6 @@ public class TokenService(
             claims.Add(new Claim(AppClaimTypes.GoogleVerifiedEmail, googleVerifiedEmail));
         }
         return claims;
-    }
-
-    private static string GenerateRefreshToken()
-    {
-        byte[] randomNumber = new byte[32];
-        using var randomNumberGenerator = RandomNumberGenerator.Create();
-        randomNumberGenerator.GetBytes(randomNumber);
-        return Convert.ToBase64String(randomNumber);
     }
 
     private string GenerateEncryptedToken(SigningCredentials signingCredentials, IEnumerable<Claim> claims)

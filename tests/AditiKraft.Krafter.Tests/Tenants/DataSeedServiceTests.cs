@@ -123,7 +123,7 @@ public sealed class DataSeedServiceTests
         Assert.Equal(2, await fixture.Db.UserRoles.CountAsync());
         var welcome = Assert.Single(fixture.Jobs.Emails);
         Assert.Equal(owner.Email, welcome.Email);
-        Assert.Contains("https://new.example.com/login", welcome.HtmlMessage);
+        Assert.Contains("https://new.example.com/account/reset-password?Token=", welcome.HtmlMessage);
         Assert.Equal(2, await fixture.Db.Users.IgnoreQueryFilters().CountAsync());
     }
 

@@ -27,6 +27,9 @@ public interface IAuthApi
     [Post("/api/tokens/logout")]
     public Task LogoutAsync(CancellationToken cancellationToken = default);
 
+    [Post("/api/tokens/revoke")]
+    Task RevokeSessionAsync([Body] RevokeSessionRequest request, CancellationToken cancellationToken = default);
+
     [Get("/api/tokens/current")]
     public Task<Response<TokenResponse>> GetCurrentTokenAsync(CancellationToken cancellationToken = default);
 }

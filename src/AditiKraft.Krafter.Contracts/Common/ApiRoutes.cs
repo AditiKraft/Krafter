@@ -31,6 +31,7 @@ public static class RouteSegment
     public const string Current = "current";
 
     public const string Logout = "logout";
+    public const string Revoke = "revoke";
 
     public const string Google = "google";
 
