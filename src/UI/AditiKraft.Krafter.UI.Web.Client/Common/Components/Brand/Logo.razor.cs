@@ -1,4 +1,4 @@
-﻿namespace AditiKraft.Krafter.UI.Web.Client.Common.Components.Brand;
+namespace AditiKraft.Krafter.UI.Web.Client.Common.Components.Brand;
 
 public partial class Logo(ThemeManager themeManager) : IDisposable
 {
@@ -6,101 +6,24 @@ public partial class Logo(ThemeManager themeManager) : IDisposable
 
     [Parameter] public LogoOrientation Orientation { get; set; } = LogoOrientation.Horizontal;
 
-    private string currentLogo = string.Empty;
-
-    protected override void OnInitialized()
-    {
-        // Current = this;
-
-        themeManager.ThemeChangeRequested += OnThemeChanged;
-    }
-
-    public string GetAlt()
-    {
-        if (Size == LogoSize.ExtraSmall)
-        {
-            return "extra small logo";
-        }
-        else if (Size == LogoSize.Small)
-        {
-            return "small logo";
-        }
-        else if (Size == LogoSize.Medium)
-        {
-            return "medium logo";
-        }
-        else if (Size == LogoSize.Large)
-        {
-            return "large logo";
-        }
-        else if (Size == LogoSize.ExtraLarge)
-        {
-            return "extra large logo";
-        }
-        else
-        {
-            return "medium logo";
-        }
-    }
-
     private string GetSource()
     {
-        string orientationDirection = "horizontal";
-        if (Orientation == LogoOrientation.Vertical)
+        string scale = Size switch
         {
-            orientationDirection = "vertical";
-        }
-
-        string res = "";
-        if (themeManager.CurrentActive == ThemeManager.ThemePreference.Dark)
-        {
-            res = "dark";
-        }
-        else
-        {
-            res = "light";
-        }
-
-
-        if (Size == LogoSize.ExtraSmall)
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-xs-{res}.svg";
-        }
-        else if (Size == LogoSize.Small)
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-s-{res}.svg";
-        }
-        else if (Size == LogoSize.Medium)
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-m-{res}.svg";
-        }
-        else if (Size == LogoSize.Large)
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-l-{res}.svg";
-        }
-        else if (Size == LogoSize.ExtraLarge)
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-xl-{res}.svg";
-        }
-        else
-        {
-            currentLogo =
-                $"brand/logos/{orientationDirection}/logo-{orientationDirection}-m-{res}.svg";
-        }
-
-        return currentLogo;
+            LogoSize.ExtraSmall => "xs",
+            LogoSize.Small => "s",
+            LogoSize.Large => "l",
+            LogoSize.ExtraLarge => "xl",
+            _ => "m"
+        };
+        string orientation = Orientation == LogoOrientation.Vertical ? "vertical" : "horizontal";
+        string color = themeManager.CurrentActive == ThemeManager.ThemePreference.Dark ? "dark" : "light";
+        return $"brand/logos/{orientation}/logo-{orientation}-{scale}-{color}.svg";
     }
 
-    private async Task OnThemeChanged(string preference)
-    {
-        GetSource();
-        await InvokeAsync(StateHasChanged);
-    }
+    protected override void OnInitialized() => themeManager.ThemeChangeRequested += OnThemeChanged;
+
+    private Task OnThemeChanged(string _) => InvokeAsync(StateHasChanged);
 
     public void Dispose() => themeManager.ThemeChangeRequested -= OnThemeChanged;
 }

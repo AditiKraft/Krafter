@@ -1,26 +1,10 @@
-<svg width="120" height="240" viewBox="0 0 120 170" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMid meet">
-
-    <defs>
-        <style>
-            .k-nav { fill: #F7F4ED; }
-            .k-grn { fill: #BD3E2D; }
-            .brand { font-family: 'Segoe UI', Roboto, Arial, sans-serif; font-weight: 700; fill: #F7F4ED; }
-            .tag { font-family: 'Segoe UI', Roboto, Arial, sans-serif; font-weight: 600; fill: #F7F4ED; }
-        </style>
-    </defs>
-
-
-
-
-
-    <g>
-        <g id="icon">
-            <rect id="svg_1" fill="#F7F4ED" class="k-nav" rx="6" height="44" width="44" y="13" x="10"/>
-            <polygon id="svg_2" fill="#BD3E2D" class="k-grn" points="60,13 104,13 60,57 "/>
-            <rect id="svg_3" fill="#F7F4ED" class="k-nav" rx="6" height="44" width="44" y="63" x="10"/>
-            <polygon id="svg_4" fill="#BD3E2D" class="k-grn" points="60,63 104,63 104,107 "/>
-            <rect id="svg_5" fill="#BD3E2D" class="k-grn" rx="6" height="44" width="44" y="113" x="10"/>
-            <rect id="svg_6" fill="#F7F4ED" class="k-nav" rx="6" height="44" width="44" y="113" x="60"/>
-        </g>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="157" height="240" viewBox="0 0 94 144">
+  <g fill="#FFFFFF">
+    <rect width="44" height="44" rx="6"/>
+    <path d="M50 0H94L50 44Z"/>
+    <rect y="50" width="44" height="44" rx="6"/>
+    <path d="M50 50H94V94Z"/>
+    <rect y="100" width="44" height="44" rx="6"/>
+    <rect x="50" y="100" width="44" height="44" rx="6"/>
+  </g>
 </svg>

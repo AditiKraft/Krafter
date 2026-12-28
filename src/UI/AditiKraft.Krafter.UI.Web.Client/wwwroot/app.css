@@ -1,29 +1,40 @@
-/* Ink & Vermilion (AditiKraft). Warm Paper #F7F4ED, Dark Ink #202724, Vermilion #BD3E2D. Shared by the split and single hosts. */
+/* Inter variable, Latin subset. See fonts/Inter-LICENSE.txt. */
+@font-face {
+    font-family: Inter;
+    src: url("fonts/inter-latin.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
 :root {
     color-scheme: light;
-    --kr-primary: #BD3E2D;
-    --kr-primary-hover: #A73526;
-    --kr-primary-active: #8E2D21;
-    --kr-primary-border: transparent;
-    --kr-link: #BD3E2D;
-    --kr-link-hover: #A73526;
-    --kr-link-active: #8E2D21;
-    --kr-link-visited: #7D3F36;
-    --kr-selected: #F5E2DA;
-    --kr-on-selected: #8E2D21;
-    --kr-bg: #F7F4ED;
-    --kr-surface: #FFFFFF;
-    --kr-elevated: #FFFFFF;
-    --kr-subtle: #EEEDE5;
-    --kr-hover: #F7F4ED;
-    --kr-text: #202724;
-    --kr-text-secondary: #555D54;
-    --kr-muted: #62695E;
-    --kr-disabled: #92988C;
-    --kr-border: #D3D5C9;
-    --kr-border-strong: #7C8276;
-    --kr-focus: #BD3E2D;
-    --kr-overlay: rgba(32, 39, 36, 0.60);
+    --kr-ink: #111111;
+    --kr-white: #FFFFFF;
+    --kr-paper: #F7F7F5;
+    --kr-bg: var(--kr-paper);
+    --kr-surface: var(--kr-white);
+    --kr-elevated: var(--kr-white);
+    --kr-subtle: #F0F0EE;
+    --kr-hover: var(--kr-paper);
+    --kr-text: var(--kr-ink);
+    --kr-text-secondary: #494949;
+    --kr-muted: #666666;
+    --kr-disabled: #757575;
+    --kr-border: #DEDEDB;
+    --kr-border-strong: #91918E;
+    --kr-search-border: #898986;
+    --kr-primary: var(--kr-ink);
+    --kr-on-primary: var(--kr-white);
+    --kr-primary-hover: #333333;
+    --kr-primary-active: #444444;
+    --kr-link: var(--kr-text);
+    --kr-link-hover: var(--kr-text-secondary);
+    --kr-link-active: var(--kr-text);
+    --kr-link-visited: var(--kr-text);
+    --kr-selected: #E9E9E6;
+    --kr-on-selected: var(--kr-text);
+    --kr-focus: var(--kr-text);
+    --kr-overlay: rgb(17 17 17 / 50%);
     --kr-success: #28633E;
     --kr-success-soft: #E6EFE4;
     --kr-success-strong: #214E32;
@@ -36,34 +47,33 @@
     --kr-info: #345F7A;
     --kr-info-soft: #E4ECF1;
     --kr-info-strong: #294B60;
-    --kr-shadow-sm: 0 1px 2px rgba(32, 39, 36, 0.05);
-    --kr-shadow-raised: 0 8px 24px rgba(32, 39, 36, 0.08);
+    --kr-shadow-sm: 0 1px 2px rgba(17, 17, 17, 0.05);
+    --kr-shadow-raised: 0 8px 24px rgba(17, 17, 17, 0.08);
     --kr-font-sans: 'Inter', system-ui, sans-serif;
 }
 
-/* Radzen changes this link when the saved or system theme changes. */
-:root:has(#radzen-theme-link[href*="dark"]) {
+/* The initial scheme covers prerendering. Radzen owns the scheme after startup. */
+:root[data-initial-theme="dark"],
+:root:not([data-initial-theme]):has(#radzen-theme-link[href*="dark"]) {
     color-scheme: dark;
-    --kr-primary-border: #F08E78;
-    --kr-link: #F08E78;
-    --kr-link-hover: #F4AB99;
-    --kr-link-active: #F7C5B8;
-    --kr-link-visited: #D7ADA4;
-    --kr-selected: #3C2823;
-    --kr-on-selected: #F4AB99;
-    --kr-bg: #202020;
-    --kr-surface: #292929;
-    --kr-elevated: #333333;
-    --kr-subtle: #333333;
-    --kr-hover: #3A3A3A;
-    --kr-text: #F7F4ED;
-    --kr-text-secondary: #CCCAC4;
-    --kr-muted: #B8B5AE;
-    --kr-disabled: #807D77;
-    --kr-border: #4A4A48;
-    --kr-border-strong: #96938C;
-    --kr-focus: #F08E78;
-    --kr-overlay: rgba(16, 16, 16, 0.72);
+    --kr-bg: var(--kr-ink);
+    --kr-surface: #1B1B1B;
+    --kr-elevated: #232323;
+    --kr-subtle: #292929;
+    --kr-hover: #262626;
+    --kr-text: var(--kr-white);
+    --kr-text-secondary: #D1D1D1;
+    --kr-muted: #ADADAD;
+    --kr-disabled: #909090;
+    --kr-border: #383838;
+    --kr-border-strong: #787878;
+    --kr-search-border: var(--kr-border-strong);
+    --kr-primary: var(--kr-white);
+    --kr-on-primary: var(--kr-ink);
+    --kr-primary-hover: #E2E2E2;
+    --kr-primary-active: #CECECE;
+    --kr-selected: #353535;
+    --kr-overlay: rgb(0 0 0 / 65%);
     --kr-success: #A3D6AE;
     --kr-success-soft: #223B2B;
     --kr-success-strong: #C1E6C7;
@@ -152,11 +162,11 @@
     --rz-text-display-h4-letter-spacing: normal;
     --rz-text-h1-font-size: 1.875rem;
     --rz-text-h1-line-height: 2.25rem;
-    --rz-text-h1-font-weight: 700;
+    --rz-text-h1-font-weight: 600;
     --rz-text-h1-letter-spacing: normal;
     --rz-text-h2-font-size: 1.5rem;
     --rz-text-h2-line-height: 2rem;
-    --rz-text-h2-font-weight: 650;
+    --rz-text-h2-font-weight: 600;
     --rz-text-h2-letter-spacing: normal;
     --rz-text-h3-font-size: 1.25rem;
     --rz-text-h3-line-height: 1.75rem;
@@ -194,16 +204,24 @@
     --rz-text-caption-line-height: 1rem;
     --rz-text-caption-font-weight: 500;
     --rz-text-caption-letter-spacing: normal;
+    --rz-input-background-color: var(--kr-surface);
+    --rz-input-value-color: var(--kr-text);
+    --rz-input-placeholder-color: var(--kr-muted);
+    --rz-panel-background-color: var(--kr-surface);
+    --rz-grid-background-color: var(--kr-surface);
+    --rz-grid-hover-background-color: var(--kr-hover);
+    --rz-grid-selected-background-color: var(--kr-selected);
+    --rz-grid-selected-color: var(--kr-text);
     --rz-primary: var(--kr-primary);
     --rz-primary-light: var(--kr-primary-hover);
     --rz-primary-lighter: var(--kr-selected);
     --rz-primary-dark: var(--kr-primary-hover);
     --rz-primary-darker: var(--kr-primary-active);
-    --rz-on-primary: #FFFFFF;
-    --rz-on-primary-light: #FFFFFF;
+    --rz-on-primary: var(--kr-on-primary);
+    --rz-on-primary-light: var(--kr-on-primary);
     --rz-on-primary-lighter: var(--kr-on-selected);
-    --rz-on-primary-dark: #FFFFFF;
-    --rz-on-primary-darker: #FFFFFF;
+    --rz-on-primary-dark: var(--kr-on-primary);
+    --rz-on-primary-darker: var(--kr-on-primary);
     --rz-secondary: var(--kr-text-secondary);
     --rz-secondary-light: var(--kr-muted);
     --rz-secondary-lighter: var(--kr-subtle);
@@ -237,7 +255,7 @@
     --rz-text-disabled-color: var(--kr-disabled);
     --rz-link-color: var(--kr-link);
     --rz-link-hover-color: var(--kr-link-hover);
-    --rz-border-radius: 4px;
+    --rz-border-radius: 8px;
     --rz-border-normal: 1px solid var(--kr-border);
     --rz-border-disabled: 1px solid var(--kr-border);
     --rz-outline-focus: 2px solid var(--kr-focus);
@@ -249,8 +267,27 @@
     --rz-layout-body-margin: 0;
     --rz-header-min-height: 2.75rem;
     --rz-sidebar-width: 232px;
-    --rz-button-border-radius: 4px;
+    --rz-button-border-radius: 8px;
     --rz-button-shadow: none;
+    --rz-menu-background-color: var(--kr-elevated);
+    --rz-menu-item-color: var(--kr-text);
+    --rz-menu-item-icon-color: var(--kr-text);
+    --rz-menu-item-hover-background-color: var(--kr-hover);
+    --rz-menu-item-hover-color: var(--kr-text);
+    --rz-menu-item-icon-hover-color: var(--kr-text);
+    --rz-menu-item-selected-background-color: var(--kr-selected);
+    --rz-menu-item-selected-color: var(--kr-text);
+    --rz-menu-item-padding-block: .75rem;
+    --rz-menu-item-padding-inline: 1rem;
+    --rz-chip-background-color: var(--kr-selected);
+    --rz-chip-color: var(--kr-text);
+    --rz-dropdown-open-background-color: var(--kr-surface);
+    --rz-dropdown-item-hover-background-color: var(--kr-hover);
+    --rz-dropdown-item-hover-color: var(--kr-text);
+    --rz-dropdown-item-selected-background-color: var(--kr-selected);
+    --rz-dropdown-item-selected-color: var(--kr-on-selected);
+    --rz-dropdown-item-selected-hover-background-color: var(--kr-selected);
+    --rz-dropdown-item-selected-hover-color: var(--kr-on-selected);
     --rz-button-hover-shadow: none;
     --rz-button-active-shadow: none;
     --rz-button-hover-gradient: none;
@@ -258,8 +295,10 @@
     --rz-button-active-gradient: none;
     --rz-button-base-background-color: var(--kr-subtle);
     --rz-button-base-color: var(--kr-text);
-    --rz-input-height: 2rem;
+    --rz-input-height: 2.75rem;
     --rz-input-border: 1px solid var(--kr-border-strong);
+    /* Radzen also uses the block-end token for the entire checkbox and radio outline. */
+    --rz-input-border-block-end: var(--rz-input-border);
     --rz-input-hover-border: 1px solid var(--kr-muted);
     --rz-input-focus-border: 1px solid var(--kr-focus);
     --rz-input-focus-shadow: none;
@@ -270,7 +309,7 @@
     --rz-input-disabled-opacity: 1;
     --rz-card-background-color: var(--kr-surface);
     --rz-card-border: 1px solid var(--kr-border);
-    --rz-card-border-radius: 8px;
+    --rz-card-border-radius: 14px;
     --rz-card-padding: 1rem;
     --rz-card-shadow: var(--kr-shadow-sm);
     --rz-header-background-color: var(--kr-surface);
@@ -288,28 +327,26 @@
     --rz-dialog-transition: 200ms cubic-bezier(0.2, 0, 0, 1);
     --rz-dialog-border-radius: 12px;
     --rz-dialog-shadow: var(--kr-shadow-raised);
-    --rz-dialog-content-padding: 1rem;
+    --rz-dialog-content-padding: 1.5rem;
     --rz-dialog-title-font-size: 1.125rem;
     --rz-dialog-title-line-height: 1.5rem;
-    --rz-dialog-title-padding-block: 0.875rem 0.375rem;
-    --rz-dialog-title-padding-inline: 1rem;
+    --rz-dialog-title-padding-block: 1.25rem;
+    --rz-dialog-title-padding-inline: 1.5rem;
     --rz-overlay-background-color: var(--kr-elevated);
     --rz-overlay-shadow: var(--kr-shadow-raised);
-    --rz-grid-header-background-color: var(--kr-subtle);
     --rz-grid-frozen-cell-background-color: var(--kr-surface);
-    --rz-grid-frozen-cell-border: var(--rz-border-normal);
     --rz-grid-loading-indicator-color: var(--kr-link);
     --rz-grid-loading-indicator-background-color: var(--kr-surface);
     --rz-grid-loading-indicator-background-opacity: 0.15;
     --rz-grid-stripe-background-color: var(--kr-surface);
     --rz-grid-stripe-odd-background-color: var(--kr-surface);
-    --rz-grid-cell-font-size: 0.8125rem;
+    --rz-grid-cell-font-size: 0.875rem;
     --rz-grid-cell-line-height: 1.25rem;
-    --rz-grid-cell-padding: 0.25rem 0.5rem;
-    --rz-grid-header-font-size: 0.75rem;
-    --rz-grid-header-cell-padding: 0.25rem 0;
-    --rz-grid-header-padding: 0.25rem 0.625rem;
-    --rz-pager-padding: 0.25rem;
+    --rz-grid-cell-padding: .75rem 1rem;
+    --rz-grid-header-font-size: .8125rem;
+    --rz-grid-header-cell-padding: .625rem 0;
+    --rz-grid-header-padding: .375rem 1rem;
+    --rz-pager-padding: .75rem;
     --rz-pager-gap: 0.25rem;
     --rz-pager-summary-padding: 0.5rem;
     --rz-footer-padding: 0.5rem 0.75rem;
@@ -317,7 +354,7 @@
     --rz-sidebar-toggle-margin-inline-end: 0.5rem;
     --rz-form-field-margin-block: 0.5rem 0;
     --rz-input-padding-block: 0.3125rem;
-    --rz-input-padding-inline: 0.5rem;
+    --rz-input-padding-inline: 0.875rem;
     --rz-dropdown-item-padding: 0.375rem 0.5rem;
     --rz-notification-padding: 0.75rem 1rem;
     --rz-alert-padding: 0.75rem;
@@ -327,9 +364,13 @@
     --rz-pager-numeric-button-padding: 0.3125rem;
     --rz-pager-numeric-button-selected-padding: 0.3125rem;
     --rz-pager-numeric-button-min-width: 2rem;
+    --rz-panel-menu-item-border-radius: var(--rz-border-radius);
+    --rz-panel-menu-item-2nd-level-border-radius: var(--rz-border-radius);
+    --rz-switch-background-color: var(--kr-border-strong);
+    --rz-switch-checked-circle-background-color: var(--kr-on-primary);
     --rz-panel-menu-item-padding-block: 0.5rem;
     --rz-panel-menu-item-padding-inline: 0.75rem;
-    --rz-panel-menu-item-2nd-level-padding-block: 0.375rem;
+    --rz-panel-menu-item-2nd-level-padding-block: 0.625rem;
     --rz-panel-menu-item-2nd-level-padding-inline: 0.75rem;
     --rz-panel-menu-item-color: var(--kr-text-secondary);
     --rz-panel-menu-item-background-color: var(--kr-surface);
@@ -350,9 +391,9 @@
     --rz-panel-menu-item-3rd-level-active-background-color: var(--kr-selected);
 }
 
-/* Radzen's dark base scale conflicts with the shared semantic palette. */
-:root:has(#radzen-theme-link[href*="dark"]) {
-    --kr-grid-border: #4A4A48;
+/* Explicit grid colors also cover Radzen’s inverted dark base scale. */
+:root {
+    --kr-grid-border: var(--kr-border);
     --rz-grid-cell-border: 1px solid var(--kr-grid-border);
     --rz-grid-right-cell-border: var(--rz-grid-cell-border);
     --rz-grid-bottom-cell-border: var(--rz-grid-cell-border);
@@ -371,7 +412,6 @@
     --rz-grid-clear-filter-button-color: var(--kr-text);
 }
 
-html,
 body {
     font-family: var(--kr-font-sans);
     font-size: 0.875rem;
@@ -381,19 +421,21 @@ body {
 }
 
 html {
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
 }
 
 h1 {
     font-size: 1.875rem;
     line-height: 2.25rem;
-    font-weight: 700;
+    font-weight: 600;
+    letter-spacing: -0.04em;
 }
 
 h2 {
     font-size: 1.5rem;
     line-height: 2rem;
-    font-weight: 650;
+    font-weight: 600;
 }
 
 h3 {
@@ -445,52 +487,35 @@ h1:focus {
     min-width: 0;
 }
 
-button.google-login-button.rz-button {
-    border: 0;
-    padding: 0;
-    height: auto;
-    min-height: 0;
-    background: transparent;
-    box-shadow: none;
-    transition: transform 0.2s ease-in-out;
-}
-
-button.google-login-button.rz-button:focus-visible {
-    outline: 2px solid var(--kr-focus);
-    outline-offset: 4px;
-}
-
-.google-login-button img {
-    display: block;
-}
-
 .rz-button.rz-button-md {
-    min-height: 2rem;
-    padding: 0.375rem 0.875rem;
-    border-radius: 4px;
+    text-transform: none;
+    letter-spacing: normal;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: var(--rz-border-radius);
 }
 
 .rz-button.rz-button-lg {
     min-height: 2.5rem;
-    border-radius: 4px;
+    border-radius: var(--rz-border-radius);
 }
 
 .rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary);
-    border: 1px solid var(--kr-primary-border);
-    color: #FFFFFF;
+    border: 1px solid transparent;
+    color: var(--kr-on-primary);
 }
 
 .rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):hover:not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary-hover);
-    border-color: var(--kr-primary-border);
-    color: #FFFFFF;
+    border-color: transparent;
+    color: var(--kr-on-primary);
 }
 
 .rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):active:not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary-active);
-    border-color: var(--kr-primary-border);
-    color: #FFFFFF;
+    border-color: transparent;
+    color: var(--kr-on-primary);
 }
 
 /* Keep keyboard focus separate from the primary button boundary. */
