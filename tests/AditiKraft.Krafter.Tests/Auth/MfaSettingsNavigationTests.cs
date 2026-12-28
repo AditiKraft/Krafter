@@ -680,13 +680,8 @@ public sealed class MfaSettingsNavigationTests
         public Task GlobalLogoutAsync() => RunAsync(async () =>
         {
             var menu = new TopRight(Authentication, Navigation, Guard, Notifications);
-            MethodInfo click = typeof(TopRight).GetMethod("SplitButtonClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var item = new RadzenSplitButtonItem();
-            ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(RadzenSplitButtonItem.Value)] = "Logout"
-            }).SetParameterProperties(item);
-            await (Task)click.Invoke(menu, [item])!;
+            MethodInfo signOut = typeof(TopRight).GetMethod("SignOutAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)signOut.Invoke(menu, null)!;
         });
 
         public async ValueTask DisposeAsync()

@@ -2,134 +2,93 @@
 @using AditiKraft.Krafter.UI.Web.Client.Features.Auth
 @inject IJSRuntime jsRuntime
 @inject ThemeManager themeManager
-@implements IDisposable
-<RadzenComponents/>
+@implements IAsyncDisposable
+<div @ref="_overlays">
+    <RadzenComponents />
+</div>
 
-<CascadingValue Value="@IsMobileDevice">
-
-    <InitializeSignalr></InitializeSignalr>
-    <Router AppAssembly="typeof(MainLayout).Assembly">
-        <Found Context="routeData">
-            @if (routeData.PageType == typeof(GoogleCallback))
-            {
-                @* Keep the public callback mounted during auth refresh. It has already used the one-time nonce. *@
-                <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
-            }
-            else
-            {
-                <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
-                    <NotAuthorized>
-                        @if (@context.User.Identity?.IsAuthenticated is true)
-                        {
-                            <p>You are not authorized to be here.</p>
-                        }
-                        else
-                        {
-                            <Login></Login>
-                        }
-                    </NotAuthorized>
-                </AuthorizeRouteView>
-            }
-            <FocusOnNavigate RouteData="routeData" Selector="@("h1")"/>
-        </Found>
-        <NotFound>
-            <img width="100%:height:100%" src="@NotFoundIllustration" alt="404"/>
-        </NotFound>
-    </Router>
+<CascadingValue Value="@_isMobileDevice">
+    <div @ref="_application">
+        <InitializeSignalr />
+        <Router AppAssembly="typeof(MainLayout).Assembly" NotFoundPage="typeof(Features.NotFound)">
+            <Found Context="routeData">
+                @if (routeData.PageType == typeof(GoogleCallback))
+                {
+                    @* Keep the public callback mounted during auth refresh. It has already used the one-time nonce. *@
+                    <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+                }
+                else
+                {
+                    <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+                        <NotAuthorized>
+                            @if (@context.User.Identity?.IsAuthenticated is true)
+                            {
+                                <PageTitle>Access restricted · Krafter</PageTitle>
+                                <section class="kr-settings">
+                                    <h1>Access restricted</h1>
+                                    <p>Your account doesn’t have permission to open this page.</p>
+                                    <a class="kr-action" href="/">Return home</a>
+                                </section>
+                            }
+                            else
+                            {
+                                <Login />
+                            }
+                        </NotAuthorized>
+                    </AuthorizeRouteView>
+                }
+                <FocusOnNavigate RouteData="routeData" Selector="h1" />
+            </Found>
+        </Router>
+    </div>
 </CascadingValue>
 
-
 @code {
-
-    // Don't use static property - use instance property
-    public bool IsMobileDevice { get; set; }
-
-    private DotNetObjectReference<Routes>? objRef;
-
-    private string NotFoundIllustration =>
-        themeManager.CurrentActive == ThemeManager.ThemePreference.Dark ? "404-dark.svg" : "404.svg";
-
-    protected override void OnInitialized()
-    {
-        Current = this;
-
-        themeManager.ThemeChangeRequested += OnThemeChanged;
-    }
+    private bool _isMobileDevice;
+    private ElementReference _overlays;
+    private ElementReference _application;
+    private DotNetObjectReference<Routes>? _routes;
+    private IJSObjectReference? _display;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _routes = DotNetObjectReference.Create(this);
         try
         {
-            if (firstRender)
-            {
-                try
-                {
-                    await jsRuntime.InvokeVoidAsync("deleteElementById", "webassembly-loading-spinner");
-                }
-                catch
-                {
-                }
-
-                IsMobileDevice = await jsRuntime.InvokeAsync<bool>("isMobile");
-
-                // Create a reference to this component for JS interop
-                objRef = DotNetObjectReference.Create(this);
-
-                // Set up the system theme listener
-                await jsRuntime.InvokeVoidAsync("listenForSystemThemeChanges", objRef);
-
-                // Initialize theme based on stored preference
-                // await themeManager.InitializeThemeAsync();
-
-                StateHasChanged();
-            }
+            _display = await jsRuntime.InvokeAsync<IJSObjectReference>("observeKrafterDisplay", _routes, _application, _overlays);
+            _isMobileDevice = await _display.InvokeAsync<bool>("isMobile");
+            await themeManager.RestoreDisplayOptionsAsync();
+            await themeManager.OnSystemThemeChanged(await jsRuntime.InvokeAsync<string>("detectSystemTheme"));
+            StateHasChanged();
         }
-        catch (Exception ex)
+        finally
         {
-            Console.WriteLine($"Error in OnAfterRenderAsync: {ex}");
+            await jsRuntime.InvokeVoidAsync("hideKrafterLoader");
         }
     }
 
     [JSInvokable]
-    public async Task OnSystemThemeChanged(string systemTheme)
-    {
-        // Delegate to the theme manager
-        await themeManager.OnSystemThemeChanged(systemTheme);
-        await InvokeAsync(StateHasChanged);
-    }
+    public Task OnSystemThemeChanged(string systemTheme) => themeManager.OnSystemThemeChanged(systemTheme);
 
     [JSInvokable]
-    public static void UpdateIsMobileDevice(bool isMobile)
+    public void UpdateIsMobileDevice(bool isMobile)
     {
-        if (Current is not null)
-        {
-            Current.UpdateMobileState(isMobile);
-        }
-    }
-
-    private static Routes? Current { get; set; }
-
-    public void UpdateMobileState(bool isMobile)
-    {
-        IsMobileDevice = isMobile;
+        _isMobileDevice = isMobile;
         StateHasChanged();
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        if (Current == this)
+        if (_display is not null)
         {
-            Current = null;
+            await _display.InvokeVoidAsync("dispose");
+            await _display.DisposeAsync();
         }
-
-        objRef?.Dispose();
-        themeManager.ThemeChangeRequested -= OnThemeChanged;
+        _routes?.Dispose();
     }
-
-    private async Task OnThemeChanged(string preference)
-    {
-        await InvokeAsync(StateHasChanged);
-    }
-
-
 }

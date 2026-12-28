@@ -1,71 +1,71 @@
-using AditiKraft.Krafter.UI.Web.Client.Common.Models;
-using AditiKraft.Krafter.UI.Web.Client.Features.AppInfo;
-using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
-
 namespace AditiKraft.Krafter.UI.Web.Client.Common.Components.Layout;
 
 public partial class MainLayout(
-    ApiCallService api,
-    IAppInfoApi appInfoApi,
-#pragma warning disable CS9113 // Parameter is unread.
-    CookieThemeService cookieThemeService,
-#pragma warning restore CS9113 // Parameter is unread.
     MenuService menuService,
-    LayoutService layoutService,
-    IAuthenticationService authenticationService,
-    ThemeService themeService,
-    TooltipService tooltipService,
-    ThemeManager themeManager,
-    IAuthStorageService authStorageService
+    NavigationManager navigation,
+#pragma warning disable CS9113 // Registers Radzen theme cookie persistence.
+    CookieThemeService cookieThemeService
+#pragma warning restore CS9113
 ) : IDisposable
 {
     [CascadingParameter] public bool IsMobileDevice { get; set; }
 
+    private ElementReference _main;
+    private ElementReference _drawer;
+    private ElementReference _menuButton;
+    private bool _focusDrawer;
+    private bool _desktopExpanded = true;
+    private bool _mobileOpen;
+    private string _search = string.Empty;
+    private bool ShowMenu => IsMobileDevice ? _mobileOpen : _desktopExpanded;
 
-    private RadzenSidebar sidebar0 = default!;
-    private RadzenBody body0 = default!;
-    private RadzenButton _wcagColorsInfo = default!;
-    private RadzenButton _rtlInfo = default!;
-    private bool _sidebarExpanded = true;
-    private bool _configSidebarExpanded = false;
+    protected override void OnInitialized() => navigation.LocationChanged += OnLocationChanged;
 
-    private IEnumerable<Menu> menus = new List<Menu>();
-
-    private ICollection<string>? cachedPermissionsAsync = new List<string>();
-    public Response<string>? AppInfo { get; set; }
-
-    protected override async Task OnInitializedAsync()
+    protected override void OnParametersSet()
     {
-        AppInfo = await api.CallAsync(() => appInfoApi.GetAppInfoAsync(), showErrorNotification: false);
-        cachedPermissionsAsync = await authStorageService.GetCachedPermissionsAsync();
-        if (cachedPermissionsAsync is null)
+        if (!IsMobileDevice)
         {
-            cachedPermissionsAsync = new List<string>();
+            _mobileOpen = false;
         }
-
-        menus = menuService.Menus;
-        layoutService.HeadingChanged += HeadingChanged;
-        authenticationService.LoginChange += async name =>
-        {
-            cachedPermissionsAsync = await authStorageService.GetCachedPermissionsAsync();
-            if (cachedPermissionsAsync is null)
-            {
-                cachedPermissionsAsync = new List<string>();
-            }
-
-            menus = menuService.Menus;
-        };
     }
 
-    private void FilterPanelMenu(ChangeEventArgs args)
+    private void ToggleMenu()
     {
-        string? term = args.Value?.ToString();
-        menus = string.IsNullOrEmpty(term) ? menuService.Menus : menuService.Filter(term);
+        if (IsMobileDevice)
+        {
+            _mobileOpen = !_mobileOpen;
+            _focusDrawer = _mobileOpen;
+        }
+        else
+        {
+            _desktopExpanded = !_desktopExpanded;
+        }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusDrawer && _mobileOpen)
+        {
+            _focusDrawer = false;
+            await _drawer.FocusAsync();
+        }
+    }
 
-    private void HeadingChanged(object? sender, EventArgs e) => InvokeAsync(StateHasChanged);
+    private async Task CloseMenuAsync()
+    {
+        _mobileOpen = false;
+        await _menuButton.FocusAsync();
+    }
 
-    public void Dispose() => layoutService.HeadingChanged -= HeadingChanged;
+    private Task HandleKeyAsync(KeyboardEventArgs args) =>
+        args.Key == "Escape" && _mobileOpen ? CloseMenuAsync() : Task.CompletedTask;
 
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _mobileOpen = false;
+        _search = string.Empty;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => navigation.LocationChanged -= OnLocationChanged;
 }

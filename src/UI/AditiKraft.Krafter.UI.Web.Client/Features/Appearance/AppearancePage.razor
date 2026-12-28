@@ -1,20 +1,16 @@
 @page "/appearance"
-<RadzenStack class="rz-p-0 rz-p-md-2 rz-p-lg-4">
-    <RadzenCard Variant="Variant.Outlined">
-        <RadzenStack Orientation="Orientation.Horizontal" Wrap="FlexWrap.Wrap">
-            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem" class="rz-p-sm-2">
-                <RadzenLabel Text="Change the current theme"/>
-                <RadzenDropDown Name="ThemeDropDown" TValue="string" Value="@themeService.Theme" ValueChanged="@ChangeThemeAsync" Data="@Themes.Free" TextProperty="@nameof(Theme.Text)" ValueProperty="@nameof(Theme.Value)">
-                </RadzenDropDown>
-            </RadzenStack>
-            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem" class="rz-p-sm-2">
-                <RadzenLabel Text="Right-to-left"/>
-                <RadzenSwitch Value="@(themeService.RightToLeft == true)" ValueChanged="@ChangeRightToLeft"/>
-            </RadzenStack>
-            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem" class="rz-p-sm-2">
-                <RadzenLabel Text="WCAG compliant colors"/>
-                <RadzenSwitch Value="@(themeService.Wcag == true)" Name="WCAG" ValueChanged="@ChangeWcag"/>
-            </RadzenStack>
-        </RadzenStack>
+@using AditiKraft.Krafter.UI.Web.Client.Common.Components.Layout
+
+<PageTitle>Appearance · Krafter</PageTitle>
+<section class="kr-settings">
+    <h1>Appearance</h1>
+    <p>Choose how Krafter looks on this device. Auto follows your system theme.</p>
+    <RadzenCard>
+        <DisplaySettings />
+        <div class="kr-option">
+            <RadzenLabel Text="Radzen theme" Component="ThemeDropDown" />
+            <RadzenDropDown Name="ThemeDropDown" TValue="string" Value="@themeService.Theme" ValueChanged="@themeManager.SetDifferentThemeAsync"
+                            Data="@Themes.Free" TextProperty="@nameof(Theme.Text)" ValueProperty="@nameof(Theme.Value)" />
+        </div>
     </RadzenCard>
-</RadzenStack>
+</section>

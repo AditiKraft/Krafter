@@ -16,132 +16,86 @@ public class ThemeManager(ThemeService themeService, IJSRuntime jsRuntime)
     public ThemePreference CurrentActive { get; set; } =
         themeService.Theme?.Contains("dark") == true ? ThemePreference.Dark : ThemePreference.Light;
 
-    public async Task SetThemePreference(ThemePreference preference)
+    public async Task RestoreDisplayOptionsAsync()
+    {
+        DisplayOptions options = await jsRuntime.InvokeAsync<DisplayOptions>("getStoredDisplayOptions");
+        ApplyDisplayOptions(options.RightToLeft, options.Wcag);
+    }
+
+    public async Task SetDisplayOptionsAsync(bool rightToLeft, bool wcag)
+    {
+        await jsRuntime.InvokeVoidAsync("setStoredDisplayOptions", rightToLeft, wcag);
+        ApplyDisplayOptions(rightToLeft, wcag);
+    }
+
+    private void ApplyDisplayOptions(bool rightToLeft, bool wcag)
+    {
+        themeService.SetTheme(new ThemeOptions
+        {
+            Theme = themeService.Theme,
+            RightToLeft = rightToLeft,
+            Wcag = wcag,
+            TriggerChange = true
+        });
+    }
+
+    private sealed record DisplayOptions(bool RightToLeft, bool Wcag);
+
+    public Task SetThemePreference(ThemePreference preference) => ApplyPreferenceAsync(preference, null);
+
+    public Task OnSystemThemeChanged(string systemTheme) => ApplyPreferenceAsync(null, systemTheme);
+
+    private async Task ApplyPreferenceAsync(ThemePreference? selection, string? systemTheme)
+    {
+        ThemePreference preference;
+        if (selection.HasValue)
+        {
+            preference = selection.Value;
+            await StorePreferenceAsync(preference);
+        }
+        else
+        {
+            preference = (await jsRuntime.InvokeAsync<string>("getStoredThemePreference")) switch
+            {
+                "light" => ThemePreference.Light,
+                "dark" => ThemePreference.Dark,
+                _ => ThemePreference.Auto
+            };
+        }
+
+        ThemePreference active = preference;
+        if (preference == ThemePreference.Auto)
+        {
+            systemTheme ??= await jsRuntime.InvokeAsync<string>("detectSystemTheme");
+            active = systemTheme == "dark" ? ThemePreference.Dark : ThemePreference.Light;
+        }
+
+        string theme = active == ThemePreference.Dark ? CurrentDarkTheme : CurrentLightTheme;
+        await ApplyThemeAsync(preference, active, theme);
+    }
+
+    public async Task SetDifferentThemeAsync(string theme)
+    {
+        ThemePreference preference = theme.Contains("dark", StringComparison.OrdinalIgnoreCase)
+            ? ThemePreference.Dark
+            : ThemePreference.Light;
+        await StorePreferenceAsync(preference);
+        await ApplyThemeAsync(preference, preference, theme);
+    }
+
+    private ValueTask StorePreferenceAsync(ThemePreference preference) =>
+        jsRuntime.InvokeVoidAsync("setStoredThemePreference", preference.ToString().ToLowerInvariant());
+
+    private Task ApplyThemeAsync(ThemePreference preference, ThemePreference active, string theme)
     {
         CurrentPreference = preference;
-
-        string preferenceValue = preference switch
-        {
-            ThemePreference.Auto => "auto",
-            ThemePreference.Dark => "dark",
-            ThemePreference.Light => "light",
-            _ => "auto"
-        };
-        await jsRuntime.InvokeVoidAsync("setStoredThemePreference", preferenceValue);
-        string apptheme = string.Empty;
-        if (preference == ThemePreference.Auto)
-        {
-            string systemTheme = await jsRuntime.InvokeAsync<string>("detectSystemTheme");
-            if (systemTheme == "dark")
-            {
-                CurrentActive = ThemePreference.Dark;
-            }
-            else if (systemTheme == "light")
-            {
-                CurrentActive = ThemePreference.Light;
-            }
-
-            apptheme = MapSystemThemeToAppTheme(systemTheme);
-        }
-        else
-        {
-            CurrentActive = preference;
-            apptheme = await MapPreferenceToTheme(preference);
-        }
-
-        themeService.SetTheme(apptheme);
-        await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
+        CurrentActive = active;
+        themeService.SetTheme(theme);
+        // A new preference can resolve to the same stylesheet, e.g. Dark to Auto at night.
+        return ThemeChangeRequested is { } changed
+            ? Task.WhenAll(changed.GetInvocationList().Cast<Func<string, Task>>().Select(handler => handler(theme)))
+            : Task.CompletedTask;
     }
-
-
-    public async Task OnSystemThemeChanged(string systemTheme)
-    {
-        string value = await jsRuntime.InvokeAsync<string>("getStoredThemePreference");
-        if (value == "auto")
-        {
-            CurrentPreference = ThemePreference.Auto;
-
-            if (systemTheme == "dark")
-            {
-                if (CurrentActive != ThemePreference.Dark)
-                {
-                    CurrentActive = ThemePreference.Dark;
-                    await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-                }
-            }
-            else if (systemTheme == "light")
-            {
-                if (CurrentActive != ThemePreference.Light)
-                {
-                    CurrentActive = ThemePreference.Light;
-                    await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-                }
-            }
-
-            string appTheme = MapSystemThemeToAppTheme(systemTheme);
-            if (appTheme != themeService.Theme)
-            {
-                themeService.SetTheme(appTheme);
-            }
-        }
-        else if (value == "dark")
-        {
-            CurrentPreference = ThemePreference.Dark;
-            if (CurrentActive != ThemePreference.Dark)
-            {
-                CurrentActive = ThemePreference.Dark;
-                await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-            }
-        }
-        else if (value == "light")
-        {
-            CurrentPreference = ThemePreference.Light;
-            if (CurrentActive != ThemePreference.Light)
-            {
-                CurrentActive = ThemePreference.Light;
-                await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-            }
-        }
-    }
-
-    private string MapSystemThemeToAppTheme(string systemTheme)
-    {
-        if (systemTheme == "dark")
-        {
-            return CurrentDarkTheme;
-        }
-        else if (systemTheme == "light")
-        {
-            return CurrentLightTheme;
-        }
-        else
-        {
-            return themeService.Theme;
-        }
-    }
-
-    private async Task<string> MapPreferenceToTheme(ThemePreference preference)
-    {
-        if (preference == ThemePreference.Auto)
-        {
-            string systemTheme = await jsRuntime.InvokeAsync<string>("detectSystemTheme");
-            return MapSystemThemeToAppTheme(systemTheme);
-        }
-
-        if (preference == ThemePreference.Dark)
-        {
-            return CurrentDarkTheme;
-        }
-        else if (preference == ThemePreference.Light)
-        {
-            return CurrentLightTheme;
-        }
-        else
-        {
-            return themeService.Theme;
-        }
-    }
-
 
     private string CurrentLightTheme => themeService.Theme.ToLowerInvariant() switch
     {
@@ -166,35 +120,4 @@ public class ThemeManager(ThemeService themeService, IJSRuntime jsRuntime)
         "standard" => "standard-dark",
         _ => themeService.Theme
     };
-
-
-    public async Task SetDifferentThemeAsync(string apptheme)
-    {
-        string SystemTheme = "";
-        if (apptheme.Contains("dark"))
-        {
-            CurrentPreference = ThemePreference.Dark;
-            if (CurrentActive != ThemePreference.Dark)
-            {
-                CurrentActive = ThemePreference.Dark;
-                await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-            }
-
-            SystemTheme = "dark";
-        }
-        else
-        {
-            CurrentPreference = ThemePreference.Light;
-            if (CurrentActive != ThemePreference.Light)
-            {
-                CurrentActive = ThemePreference.Light;
-                await (ThemeChangeRequested?.Invoke("") ?? Task.CompletedTask);
-            }
-
-            SystemTheme = "light";
-        }
-
-        await jsRuntime.InvokeVoidAsync("setStoredThemePreference", SystemTheme);
-        themeService.SetTheme(apptheme);
-    }
 }

@@ -5,9 +5,21 @@
 }
 
 <!DOCTYPE html>
-<html lang="en" dir="@(themeService.RightToLeft.HasValue || themeService.RightToLeft == true ? "rtl" : "ltr")">
+<html lang="en" dir="@(themeService.RightToLeft == true ? "rtl" : "ltr")">
 <head>
     <meta charset="utf-8"/>
+    <meta name="color-scheme" content="light dark"/>
+    <script>
+        // The first visit has no Radzen theme cookie. Resolve Auto before the first paint.
+        (() => {
+            let scheme;
+            try { scheme = localStorage.getItem('themePreference'); } catch { /* Storage can be disabled. */ }
+            if (scheme !== 'light' && scheme !== 'dark') {
+                scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            document.documentElement.dataset.initialTheme = scheme;
+        })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <base href="/"/>
     <link rel="stylesheet" href="@Assets["bootstrap/bootstrap.min.css"]"/>
@@ -16,9 +28,6 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
     <ImportMap/>
     <RadzenTheme @rendermode="@renderMode" Theme="@(string.IsNullOrWhiteSpace(themeService.Theme) ? "standard" : themeService.Theme)"/>
-    <link rel="preconnect" href="https://fonts.googleapis.com"/>
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap" rel="stylesheet"/>
     <link rel="stylesheet" href="@Assets["app.css"]"/>
     <HeadOutlet @rendermode="@renderMode"/>
 
@@ -33,8 +42,9 @@
     <script src="@Assets["_content/Radzen.Blazor/Radzen.Blazor.js"]"></script>
     <script src="@Assets["js/helper.js"]"></script>
     <script src="@Assets["js/passkeys.js"]"></script>
-    <div id="webassembly-loading-spinner" class="app-loading-container">
-        <img src="@Assets["brand/loading-indicators/loading-indicator-m.svg"]" alt="loading"/>
+    <div id="webassembly-loading-spinner" class="app-loading-container" role="status">
+        <img src="@Assets["brand/loading-indicators/loading-indicator-m.svg"]" alt="" width="120" height="120"/>
+        <span class="visually-hidden">Loading Krafter…</span>
     </div>
     <script src="@Assets["_content/Bit.BlazorUI.Extras/scripts/bit.blazorui.extras.js"]"></script>
 }

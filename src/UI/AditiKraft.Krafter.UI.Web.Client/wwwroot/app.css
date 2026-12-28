@@ -524,8 +524,9 @@ h1:focus {
     outline-offset: 2px;
 }
 
-.rz-button:disabled,
-.rz-button.rz-state-disabled {
+.rz-button.rz-variant-filled:disabled,
+.rz-button.rz-state-disabled,
+.rz-button:disabled {
     background: var(--kr-subtle);
     border-color: var(--kr-border);
     color: var(--kr-disabled);
@@ -552,6 +553,9 @@ h1:focus {
 
 .rz-dialog {
     border: 1px solid var(--kr-border);
+    max-width: calc(100vw - 2rem);
+    max-height: 90dvh;
+    overflow-wrap: anywhere;
 }
 
 .rz-dialog-mask {
@@ -559,13 +563,21 @@ h1:focus {
     opacity: 1;
 }
 
-.rz-body {
-    min-width: 0;
+.kr-destructive .rz-dialog-confirm-buttons {
+    --kr-primary: var(--kr-error);
+    --kr-primary-hover: var(--kr-error-strong);
+    --kr-primary-active: var(--kr-error-strong);
+    flex-wrap: wrap;
 }
 
-.rz-body>.rz-row:not(.kr-auth-panel) {
-    max-width: 1440px;
-    margin-inline: auto;
+.kr-destructive .rz-dialog-confirm-buttons .rz-button.rz-base {
+    background: var(--kr-surface);
+    border: 1px solid var(--kr-border-strong);
+    color: var(--kr-text);
+}
+
+.kr-destructive .rz-dialog-confirm-buttons .rz-button.rz-base:hover {
+    background: var(--kr-subtle);
 }
 
 .rz-datatable thead th {
@@ -641,6 +653,457 @@ h1:focus {
     border-color: var(--kr-info);
 }
 
+.app-loading-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: fixed;
+    inset: 0;
+    background: var(--kr-bg);
+    z-index: 2000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .rz-switch-circle,
+    .rz-switch-circle::before,
+    .rz-navigation-item-link,
+    .rz-button,
+    .rz-textbox {
+        transition: none;
+    }
+
+    .rz-dialog,
+    .rz-dialog-mask,
+    .rz-popup.rz-open,
+    .rz-notification-message,
+    .rz-button .rzi {
+        animation: none !important;
+    }
+
+    /* Radzen waits for animationend to remove a closing popup. */
+    .rz-popup.rz-close {
+        animation-duration: 1ms;
+    }
+}
+
+/* Shared shell */
+.kr-shell {
+    --kr-header-height: 4.25rem;
+    display: grid;
+    grid-template: var(--kr-header-height) minmax(0, 1fr) / auto minmax(0, 1fr);
+    height: 100dvh;
+}
+
+.kr-header,
+.kr-row,
+.kr-tools,
+.kr-option,
+.kr-sign-in,
+.kr-action,
+.kr-back {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+.kr-header {
+    grid-column: 1 / -1;
+    background: var(--kr-surface);
+    border-bottom: var(--rz-border-normal);
+    padding-inline: clamp(1rem, 3vw, 3rem);
+}
+
+.kr-brand img {
+    display: block;
+    width: auto;
+    height: 1.75rem;
+}
+
+.kr-tools {
+    margin-inline-start: auto;
+    gap: .375rem;
+}
+
+.kr-icon-button {
+    display: grid;
+    place-items: center;
+    inline-size: 2.625rem;
+    block-size: 2.625rem;
+    color: var(--kr-text);
+    background: transparent;
+    border: 0;
+    border-radius: var(--rz-border-radius);
+}
+
+.kr-header .rzi {
+    font-size: 1.3rem;
+}
+
+.kr-icon-button:hover,
+.kr-icon-button[aria-expanded=true] {
+    background: var(--kr-subtle);
+}
+
+.kr-account-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    padding-inline: .875rem .5rem;
+    min-height: 2.625rem;
+    color: var(--kr-text);
+    background: var(--kr-surface);
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-border-radius);
+    font-size: .9375rem;
+    font-weight: 500;
+}
+
+.kr-account-trigger:hover,
+.kr-account-trigger[aria-expanded="true"] {
+    background: var(--kr-hover);
+}
+
+.kr-account-trigger > span {
+    max-width: 12rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.kr-sign-in {
+    margin-inline-start: .5rem;
+    padding-inline-start: 1.25rem;
+    border-inline-start: var(--rz-border-normal);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.kr-shell:has(.kr-login) .kr-sign-in {
+    display: none;
+}
+
+.kr-sign-in:hover,
+.kr-back:hover {
+    text-decoration: underline;
+}
+
+.kr-popover {
+    /* Keep panels closed during startup even without native popovers. */
+    display: none;
+    position: fixed;
+    inset: auto;
+    inset-block-start: calc(var(--kr-header-height) - .25rem);
+    inset-inline-end: 1rem;
+    margin: 0;
+    padding: 1.25rem;
+    width: min(22rem, 100vw - 2rem);
+    max-height: calc(100dvh - var(--kr-header-height) - 1rem);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    background: var(--kr-elevated);
+    color: var(--kr-text);
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-card-border-radius);
+    box-shadow: var(--kr-shadow-raised);
+}
+
+.kr-popover:popover-open {
+    display: block;
+}
+
+.kr-popover.is-open {
+    display: block;
+    z-index: 5;
+}
+
+.kr-popover.kr-account {
+    width: min(15rem, 100vw - 2rem);
+    padding: .375rem;
+}
+
+.kr-account [role="menuitem"],
+.kr-popover.kr-account .rz-button.rz-light:not(:disabled) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: .75rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: .6rem .75rem;
+    border: none;
+    border-radius: .375rem;
+    font: inherit;
+    text-decoration: none;
+    background: transparent;
+    color: var(--kr-text);
+    box-shadow: none;
+}
+
+.kr-account [role="menuitem"]:is(:hover, :focus),
+.kr-popover.kr-account .rz-button.rz-light:not(:disabled):is(:hover, :focus) {
+    background: var(--kr-subtle);
+}
+
+.kr-account .rz-button-box {
+    gap: .75rem;
+}
+
+.kr-popover h2,
+.kr-security h2,
+.kr-home h2 {
+    font-size: 1.125rem;
+    line-height: 1.4;
+    letter-spacing: -.025em;
+    margin-bottom: .75rem;
+}
+
+.kr-popover p {
+    margin: 0;
+}
+
+.kr-nav {
+    width: 17.5rem;
+    padding: 1.5rem 1rem;
+    overflow-y: auto;
+    background: var(--kr-surface);
+    border-inline-end: var(--rz-border-normal);
+}
+
+.kr-search {
+    display: flex;
+    align-items: center;
+    padding-inline: .75rem;
+    gap: .625rem;
+    background: var(--kr-bg);
+    border: 1px solid var(--kr-search-border);
+    border-radius: var(--rz-border-radius);
+    color: var(--kr-muted);
+    margin-bottom: 1.25rem;
+}
+
+.kr-search input {
+    text-overflow: ellipsis;
+    padding: .65rem 0;
+    border: 0;
+    background: transparent;
+    color: var(--kr-text);
+    width: 100%;
+    min-width: 0;
+}
+
+.kr-search input::placeholder {
+    color: var(--kr-muted);
+}
+
+.kr-nav .rz-navigation-item-link {
+    border-radius: var(--rz-border-radius);
+    margin-block: .125rem;
+}
+
+.kr-nav .rz-navigation-item-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.kr-nav .rz-navigation-item-link.active {
+    font-weight: 600;
+}
+
+#main {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: auto;
+    padding: clamp(1.5rem, 4vw, 4rem) clamp(1rem, 4vw, 4rem) 0;
+    min-width: 0;
+    outline: none;
+    scroll-padding-block: 1rem;
+}
+
+#main > * {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: 88rem;
+}
+
+.kr-footer {
+    margin-top: auto;
+    padding-block: 2.5rem 1.5rem;
+    text-align: center;
+    color: var(--kr-muted);
+    font-size: .8125rem;
+}
+
+.kr-skip {
+    position: fixed;
+    z-index: 5;
+    color: var(--kr-text);
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-border-radius);
+    background: var(--kr-surface);
+    padding: .75rem;
+    inset-inline-start: 1rem;
+    top: -5rem;
+}
+
+.kr-skip:focus {
+    top: .5rem;
+}
+
+.kr-shell :is(a, button, input, [tabindex="0"]):focus-visible,
+.rz-dialog :is(button, input, [tabindex="0"]):focus-visible {
+    outline: var(--rz-outline-focus);
+    outline-offset: 2px;
+}
+
+.kr-search:focus-within,
+.kr-mode label:has(:focus-visible) {
+    outline: var(--rz-outline-focus);
+    outline-offset: 2px;
+}
+
+.kr-shell .kr-search input:focus-visible {
+    outline: none;
+}
+
+/* Home and sign-in share the same illustration and solid Ink canvas. */
+#main > .kr-home {
+    max-width: 68rem;
+    container-type: inline-size;
+}
+
+.kr-hero {
+    background: var(--kr-ink) url("brand/layers.svg") no-repeat center / contain;
+    color: var(--kr-white);
+}
+
+.kr-hero {
+    background-position: 96% center;
+    border: 1px solid var(--kr-border);
+    padding: clamp(2rem, 5vw, 4rem);
+    border-radius: 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+.kr-hero > div {
+    max-width: 55%;
+}
+
+.kr-hero h1 {
+    color: inherit;
+    font-size: clamp(2rem, 3.4vw, 3.25rem);
+    line-height: 1.1;
+    margin: 0 0 1rem;
+    letter-spacing: -.05em;
+    overflow-wrap: anywhere;
+}
+
+.kr-hero p {
+    color: #D1D1D1;
+    font-size: 1rem;
+    line-height: 1.6;
+    max-width: 25rem;
+    margin: 0;
+}
+
+.kr-eyebrow {
+    display: block;
+    font-size: .75rem;
+    font-weight: 500;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+}
+
+.kr-action {
+    display: inline-flex;
+    justify-content: center;
+    background: var(--kr-primary);
+    color: var(--kr-on-primary);
+    padding: .8rem 1.5rem;
+    border-radius: var(--rz-border-radius);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.kr-action:hover {
+    color: var(--kr-on-primary);
+    background: var(--kr-primary-hover);
+}
+
+.kr-welcome .kr-action {
+    --kr-focus: var(--kr-white);
+    --kr-primary: var(--kr-white);
+    --kr-on-primary: var(--kr-ink);
+    --kr-primary-hover: var(--kr-paper);
+    margin-top: 2rem;
+}
+
+.kr-home h2 {
+    margin-top: 2rem;
+}
+
+.kr-links {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kr-links a {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    color: var(--kr-muted);
+    padding: 1.5rem;
+    background: var(--kr-surface);
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-card-border-radius);
+    text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .kr-links a {
+        transition: color .15s, border-color .15s;
+    }
+}
+
+.kr-links a:hover {
+    border-color: var(--kr-border-strong);
+    color: var(--kr-text);
+}
+
+.kr-links span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.kr-links strong {
+    display: block;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--kr-text);
+    letter-spacing: -.02em;
+    margin-bottom: .25rem;
+}
+
+.kr-links .rzi:first-child {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    flex-shrink: 0;
+    padding: .625rem;
+    color: var(--kr-text);
+    background: var(--kr-subtle);
+    border-radius: .75rem;
+    font-size: 1.5rem;
+}
+
+.kr-links .rzi:last-child {
+    margin-inline-start: auto;
+}
+
 /* Shared login and password panels. */
 .kr-auth-panel {
     width: 100%;
@@ -671,14 +1134,392 @@ h1:focus {
     color: var(--kr-text);
 }
 
-.app-loading-container {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
+.kr-auth-panel p,
+.kr-settings p,
+.kr-page-heading p {
+    color: var(--kr-text-secondary);
+    font-size: .9375rem;
+    line-height: 1.55;
 }
 
-@media (max-width: 768px) {
+.kr-auth-panel h1 + p,
+.kr-settings > p {
+    margin-bottom: 1.75rem;
+}
+
+.kr-field {
+    margin-bottom: 1.25rem;
+    display: grid;
+    gap: .5rem;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.kr-field a {
+    font-size: .8125rem;
+    text-underline-offset: .18em;
+}
+
+.kr-row,
+.kr-option {
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.kr-field label,
+.kr-settings label,
+.kr-editor-fields label,
+.kr-option label {
+    font-weight: 500;
+    color: var(--kr-text);
+}
+
+.kr-auth-panel :is(.rz-textbox, .rz-password, .rz-button),
+.kr-settings :is(.rz-textbox, .rz-password) {
+    width: 100%;
+}
+
+/* Account and display settings */
+#main > .kr-settings {
+    max-width: 43rem;
+    overflow-wrap: anywhere;
+}
+
+.kr-settings > .rz-card {
+    padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.kr-settings h1 {
+    font-size: clamp(1.375rem, 16cqi, 1.875rem);
+    line-height: 1.2;
+    margin-bottom: 1.25rem;
+}
+
+#main > .kr-settings,
+.kr-settings > .rz-card,
+#display {
+    container-type: inline-size;
+}
+
+.kr-mode legend {
+    float: none;
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.kr-mode {
+    display: flex;
+    gap: .5rem;
+    margin-bottom: 1.25rem;
+}
+
+.kr-mode label {
+    position: relative;
+    flex: 1;
+    display: grid;
+    justify-items: center;
+    gap: .5rem;
+    padding: .875rem .25rem;
+    cursor: pointer;
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-border-radius);
+}
+
+.kr-mode input {
+    position: absolute;
+    inset-inline-end: .35rem;
+    inset-block-start: .35rem;
+    opacity: 0;
+}
+
+@container (max-width: 13rem) {
+    .kr-mode {
+        flex-direction: column;
+    }
+
+    .kr-mode label {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-block: .625rem;
+    }
+}
+
+.kr-mode label:has(:checked) {
+    background: var(--kr-selected);
+    border-color: var(--kr-text);
+    box-shadow: inset 0 0 0 1px var(--kr-text);
+}
+
+.kr-option {
+    padding-block: 1rem;
+    border-top: var(--rz-border-normal);
+}
+
+.kr-option:last-child {
+    padding-bottom: 0;
+}
+
+/* Radzen handles the keyboard on the switch wrapper. Expose its state once. */
+.kr-option [role="switch"] > .rz-helper-hidden-accessible {
+    display: none;
+}
+
+.kr-check {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+}
+
+.kr-check label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline-end: 1rem;
+    cursor: pointer;
+}
+
+@media (forced-colors: active) {
+    .kr-mode input {
+        opacity: 1;
+    }
+
+    .kr-mode label:has(:checked) {
+        border: 3px double Highlight;
+        padding: calc(.875rem - 2px) calc(.25rem - 2px);
+    }
+
+    .kr-option .rz-switch-circle {
+        outline: 2px solid ButtonText;
+    }
+
+    .kr-option .rz-switch-circle::before {
+        background-color: ButtonText;
+        forced-color-adjust: none;
+    }
+
+    .kr-nav [aria-current="page"] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
+
+.kr-security h2:not(:first-child) {
+    margin-top: 1.75rem;
+    padding-top: 1.75rem;
+    border-top: var(--rz-border-normal);
+}
+
+.kr-security > p {
+    margin-bottom: 1rem;
+}
+
+.kr-security > :is(.rz-textbox, .rz-password) {
+    display: block;
+    margin-bottom: .5rem;
+}
+
+.kr-security label {
+    margin-bottom: .375rem;
+}
+
+.kr-security .rz-button {
+    margin-block: .625rem;
+    white-space: normal;
+    max-width: 100%;
+}
+
+.kr-security code {
+    color: var(--kr-text);
+    background: var(--kr-subtle);
+    padding: .25rem;
+}
+
+.kr-message {
+    width: min(100%, 33rem);
+    text-align: center;
+    overflow-wrap: anywhere;
+    margin: auto;
+}
+
+main.kr-message {
+    padding: 20dvh 1.5rem 1.5rem;
+}
+
+.kr-message > .rzi {
+    font-size: 3rem;
+    color: var(--kr-error);
+    margin-bottom: 1.5rem;
+}
+
+.kr-message p {
+    color: var(--kr-text-secondary);
+}
+
+.kr-message .kr-action {
+    margin: .5rem .25rem;
+}
+
+.kr-message .kr-action + .kr-action {
+    background: var(--kr-subtle);
+    color: var(--kr-text);
+}
+
+.kr-missing {
+    width: 18rem;
+    margin-bottom: 1rem;
+}
+
+.kr-security img,
+.kr-missing {
+    max-width: 100%;
+    height: auto;
+}
+
+.kr-passkeys,
+.kr-codes {
+    padding: 0;
+    list-style: none;
+}
+
+.kr-passkeys li {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.kr-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .75rem;
+}
+
+:dir(rtl):is(.kr-shell, .rz-dialog) :is(p, h1, h2, .kr-links span, .rz-cell-data) {
+    unicode-bidi: plaintext;
+    text-align: right;
+}
+
+:dir(rtl).kr-hero {
+    background-position: 4% center;
+}
+
+:dir(rtl):is(.kr-links, .kr-sign-in, .kr-action, .kr-back) .rzi:last-child {
+    transform: scaleX(-1);
+}
+
+/* Respond to available reading space, including the sidebar and text scaling. */
+@container (max-width: 43rem) {
+    .kr-links {
+        grid-template-columns: 1fr;
+    }
+
+    .kr-hero {
+        background-size: 40% auto;
+    }
+}
+
+@container (max-width: 30rem) {
+    .kr-hero {
+        background-size: auto min(12rem, 54cqi);
+        background-position: center top !important;
+        padding: min(12rem, 54cqi) min(1.5rem, 6cqi) 2rem;
+    }
+
+    .kr-hero > div {
+        max-width: none;
+    }
+
+    .kr-links a {
+        padding: min(1rem, 4cqi);
+        gap: min(1rem, 4cqi);
+    }
+}
+
+@container (max-width: 17rem) {
+    .kr-links a {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .kr-links .rzi:last-child {
+        display: none;
+    }
+
+    .kr-hero h1 {
+        font-size: 1.5rem;
+    }
+}
+
+/* Keep the shell breakpoint in sync with observeKrafterDisplay, including large browser fonts. */
+@media (max-width: 768px), (max-width: 40em) {
+    .kr-shell {
+        --kr-header-height: clamp(60px, 3.75rem, 88px);
+    }
+
+    .kr-header,
+    .kr-tools {
+        gap: .25rem;
+    }
+
+    .kr-header {
+        padding-inline: min(1rem, 4vw);
+    }
+
+    .kr-header .kr-icon-button,
+    .kr-header .kr-account-trigger {
+        inline-size: 44px;
+        block-size: 44px;
+        min-height: 44px;
+        padding: 0;
+    }
+
+    .kr-header .rzi {
+        font-size: min(1.3rem, 7vw);
+    }
+
+    .kr-brand {
+        min-width: 0;
+    }
+
+    .kr-brand img {
+        max-width: min(30vw, 100%);
+        height: auto;
+        max-height: 1.5rem;
+    }
+
+    .kr-account-trigger > span,
+    .kr-account-trigger .rzi:last-child,
+    .kr-sign-in .rzi {
+        display: none;
+    }
+
+    .kr-sign-in {
+        padding-inline-start: min(.875rem, 3vw);
+        margin-inline-start: 0;
+        white-space: nowrap;
+    }
+
+    .kr-nav:not(.is-open) {
+        display: none;
+    }
+
+    .kr-nav,
+    .kr-scrim {
+        position: fixed;
+        inset-block: var(--kr-header-height) 0;
+        inset-inline-start: 0;
+        z-index: 4;
+        max-width: 88vw;
+    }
+
+    .kr-scrim {
+        background: var(--kr-overlay);
+        border: 0;
+        width: 100%;
+        max-width: none;
+        z-index: 3;
+    }
+
     .kr-auth-panel {
         margin-block: 16px;
     }
@@ -686,31 +1527,32 @@ h1:focus {
     .kr-auth-panel .rz-card {
         padding: 24px;
     }
-}
+    .kr-settings > .rz-card,
+    .kr-popover {
+        padding: min(1.25rem, 5vw);
+    }
 
-@media (prefers-reduced-motion: reduce) {
-
-    *,
-    *::before,
-    *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
+    .kr-shell input,
+    .rz-dialog input {
+        font-size: 1rem;
     }
 }
 
 @media print {
-
-    .rz-sidebar,
-    .rz-header,
-    .rz-footer,
+    .kr-nav,
+    .kr-header,
+    .kr-footer,
+    .kr-scrim,
+    .kr-skip,
     .rz-dialog-mask {
         display: none !important;
     }
 
-    .rz-body {
-        margin: 0 !important;
-        padding: 0 !important;
+    .kr-shell,
+    #main {
+        display: block;
+        height: auto;
+        overflow: visible;
+        padding: 0;
     }
 }

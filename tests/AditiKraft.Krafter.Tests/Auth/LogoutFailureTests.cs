@@ -356,8 +356,8 @@ public sealed class LogoutFailureTests
                 }));
         });
 
-        public Task ClickAsync() => renderer.Dispatcher.InvokeAsync(() => components.All.OfType<RadzenSplitButton>().Single()
-            .Click.InvokeAsync(components.All.OfType<RadzenSplitButtonItem>().Single(item => item.Value == "Logout")));
+        public Task ClickAsync() => renderer.Dispatcher.InvokeAsync(() => components.All.OfType<RadzenButton>()
+            .Single().Click.InvokeAsync());
 
         public async ValueTask DisposeAsync()
         {

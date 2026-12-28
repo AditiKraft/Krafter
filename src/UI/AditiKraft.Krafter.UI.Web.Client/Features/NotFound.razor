@@ -1,26 +1,21 @@
 @page "/not-found"
 @using AditiKraft.Krafter.UI.Web.Client.Common.Components.Layout
 @layout MainLayout
+@inject ThemeManager Theme
+@implements IDisposable
 
-<PageTitle>Page Not Found</PageTitle>
-
-<div style="display: flex; align-items: center; justify-content: center; min-height: 50vh; padding: 1rem;">
-    <div style="text-align: center; max-width: 440px;">
-        <RadzenIcon Icon="search_off" Style="font-size: 3rem; color: var(--rz-text-disabled-color);" />
-        <RadzenText TextStyle="TextStyle.DisplayH4" TagName="TagName.H1" class="rz-mt-2">
-            Page Not Found
-        </RadzenText>
-        <RadzenText TextStyle="TextStyle.Body1" class="rz-mt-2" Style="color: var(--rz-text-secondary-color);">
-            Sorry, the page you are looking for does not exist or has been moved.
-        </RadzenText>
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" Gap="0.5rem"
-                     class="rz-mt-4">
-            <RadzenButton Text="Go Home" Icon="home" ButtonStyle="ButtonStyle.Primary"
-                          Click="@(() => NavigationManager.NavigateTo("/"))" />
-        </RadzenStack>
-    </div>
-</div>
+<PageTitle>Page not found · Krafter</PageTitle>
+<section class="kr-message">
+    <img class="kr-missing" src="@(Theme.CurrentActive == ThemeManager.ThemePreference.Dark ? "404-dark.svg" : "404.svg")" alt="" />
+    <h1>Page not found</h1>
+    <p>Check the address or return home to find the page you need.</p>
+    <a class="kr-action" href="/">Return home</a>
+</section>
 
 @code {
-    [Inject] private NavigationManager NavigationManager { get; set; } = default!;
+    protected override void OnInitialized() => Theme.ThemeChangeRequested += RefreshAsync;
+
+    private Task RefreshAsync(string _) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Theme.ThemeChangeRequested -= RefreshAsync;
 }
