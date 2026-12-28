@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Contracts.Roles;
 using AditiKraft.Krafter.Contracts.Contracts.Tenants;
@@ -22,6 +23,54 @@ namespace AditiKraft.Krafter.Tests.Validation;
 
 public sealed class ContractsFormValidationTests
 {
+    [Fact]
+    public async Task TenantFormAssociatesErrorsWithTheirInputsAndClearsThemAfterCorrectionAsync()
+    {
+        await using var editor = new Editor();
+        HtmlRootComponent root = await editor.RenderAsync<CreateOrUpdateTenant>();
+
+        await editor.RunAsync(async () =>
+        {
+            string html = root.ToHtmlString();
+            Assert.DoesNotContain("aria-invalid=\"true\"", html);
+            Assert.DoesNotContain("aria-describedby=\"error-", html);
+            Assert.Contains("type=\"email\"", Input(html, "AdminEmail"));
+            Assert.Contains("required", Input(html, "AdminEmail"));
+            Assert.Contains("required", Input(html, "ValidUpto"));
+            Assert.DoesNotContain("required", Input(html, "IsActive"));
+
+            CreateOrUpdateTenantRequest model = editor.Form<CreateOrUpdateTenantRequest>().Data;
+            model.Name = "Company";
+            model.Identifier = "company";
+            model.AdminEmail = "invalid";
+            model.ValidUpto = null;
+            Assert.False(await editor.Validator.ValidateAsync());
+            html = root.ToHtmlString();
+            AssertFieldError(html, "AdminEmail", "Invalid email format");
+            AssertFieldError(html, "ValidUpto", "Choose an expiration date and time.");
+            Assert.DoesNotContain("aria-describedby", Input(html, "Name"));
+
+            model.AdminEmail = "admin@example.com";
+            model.ValidUpto = new DateTime(2030, 1, 1);
+            Assert.True(await editor.Validator.ValidateAsync());
+            html = root.ToHtmlString();
+            Assert.DoesNotContain("aria-invalid=\"true\"", html);
+            Assert.DoesNotContain("aria-describedby=\"error-", html);
+        });
+    }
+
+    private static string Input(string html, string name) =>
+        Assert.Single(Regex.Matches(html, $"<input [^>]*name=\"{name}\"[^>]*>").Cast<Match>()).Value;
+
+    private static void AssertFieldError(string html, string name, string expected)
+    {
+        string input = Input(html, name);
+        Assert.Contains("aria-invalid=\"true\"", input);
+        string id = Regex.Match(input, "aria-describedby=\"(error-[^\"]+)\"").Groups[1].Value;
+        Assert.NotEmpty(id);
+        Assert.Contains($"id=\"{id}\"><div class=\"validation-message\">{expected}</div>", html);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -38,8 +87,8 @@ public sealed class ContractsFormValidationTests
 
             Assert.False(await editor.Validator.ValidateAsync());
             string html = root.ToHtmlString();
-            Assert.Contains(tooLong ? "Name cannot be longer than 13 characters" : "You must enter Name", html);
-            Assert.Contains(tooLong ? "Description cannot be longer than 100 characters" : "You must enter Description", html);
+            Assert.Contains(tooLong ? "Name cannot be longer than 13 characters" : "Enter a role name.", html);
+            Assert.Contains(tooLong ? "Description cannot be longer than 100 characters" : "Enter a description.", html);
 
             model.Name = "Editor";
             model.Description = "Can edit users";
@@ -68,11 +117,11 @@ public sealed class ContractsFormValidationTests
 
             Assert.False(await editor.Validator.ValidateAsync());
             string html = root.ToHtmlString();
-            Assert.Contains(tooLong ? "Name cannot be longer than 40 characters" : "You must enter Name", html);
+            Assert.Contains(tooLong ? "Name cannot be longer than 40 characters" : "Enter a tenant name.", html);
             Assert.Contains(tooLong ? "Identifier cannot be longer than 10 characters" : "Identifier is required", html);
             Assert.Contains(tooLong ? "Invalid email format" : "Admin email is required", html);
-            Assert.Contains("IsActive is required", html);
-            Assert.Contains("ValidUpto is required", html);
+            Assert.Contains("Choose whether the tenant is active.", html);
+            Assert.Contains("Choose an expiration date and time.", html);
 
             model.Name = "Example tenant";
             model.Identifier = "example";

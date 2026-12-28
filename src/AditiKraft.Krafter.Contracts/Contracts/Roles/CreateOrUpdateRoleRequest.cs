@@ -17,12 +17,12 @@ public class CreateOrUpdateRoleRequestValidator : AbstractValidator<CreateOrUpda
     public CreateOrUpdateRoleRequestValidator()
     {
         RuleFor(p => p.Name)
-            .NotNull().NotEmpty().WithMessage("You must enter Name")
+            .NotEmpty().WithMessage("Enter a role name.")
             .MaximumLength(13).WithMessage("Name cannot be longer than 13 characters")
             .Must(TextValue.IsValid).WithMessage("Name must contain valid Unicode text without null characters.");
 
         RuleFor(p => p.Description)
-            .NotNull().NotEmpty().WithMessage("You must enter Description")
+            .NotEmpty().WithMessage("Enter a description.")
             .MaximumLength(100).WithMessage("Description cannot be longer than 100 characters")
             .Must(TextValue.IsValid).WithMessage("Description must contain valid Unicode text without null characters.");
     }

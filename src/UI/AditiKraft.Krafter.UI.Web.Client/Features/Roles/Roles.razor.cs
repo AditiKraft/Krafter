@@ -1,4 +1,5 @@
 using AditiKraft.Krafter.Contracts.Common;
+using AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs;
 using AditiKraft.Krafter.UI.Web.Client.Common.Models;
 
 namespace AditiKraft.Krafter.UI.Web.Client.Features.Roles;
@@ -9,65 +10,65 @@ public partial class Roles(
     DialogService dialogService) : ComponentBase
 {
     public const string RoutePath = ApiRoutes.Roles;
-    private RadzenDataGrid<RoleDto> grid = default!;
-    private bool IsLoading = true;
+    private RadzenDataGrid<RoleDto> _grid = default!;
+    private bool _isLoading = true;
 
-    private GetRequestInput _requestInput = new();
+    private readonly GetRequestInput _requestInput = new();
     public string IdentifierBasedOnPlacement = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
         IdentifierBasedOnPlacement = nameof(Roles);
 
-        LocalAppState.CurrentPageTitle = $"Roles";
+        LocalAppState.CurrentPageTitle = "Roles";
 
         await GetListAsync();
     }
 
-    private Response<PaginationResponse<RoleDto>>? response = new() { Data = new PaginationResponse<RoleDto>() };
+    private Response<PaginationResponse<RoleDto>>? _response = new() { Data = new PaginationResponse<RoleDto>() };
 
     private async Task GetListAsync(bool resetPaginationData = false)
     {
-        IsLoading = true;
+        _isLoading = true;
         if (resetPaginationData)
         {
             _requestInput.SkipCount = 0;
         }
 
-        response = await api.CallAsync(() => rolesApi.GetRolesAsync(_requestInput));
+        _response = await api.CallAsync(() => rolesApi.GetRolesAsync(_requestInput));
 
-        IsLoading = false;
+        _isLoading = false;
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task AddRole()
+    private async Task AddRoleAsync()
     {
-        object? result = await dialogService.OpenAsync<CreateOrUpdateRole>($"Add New Role",
-            new Dictionary<string, object> { { "UserDetails", new RoleDto() } },
-            new DialogOptions { Width = "50vw", Resizable = true, Draggable = true, Top = "5vh" });
+        object? result = await dialogService.OpenAsync<CreateOrUpdateRole>("Add role",
+            new Dictionary<string, object> { { "UserDetails", new RoleDto { Name = string.Empty, Description = string.Empty } } },
+            EditorDialogBase.CreateOptions());
         if (result is true)
         {
             await GetListAsync();
         }
     }
 
-    private async Task UpdateRole(RoleDto user)
+    private async Task UpdateRoleAsync(RoleDto user)
     {
-        object? result = await dialogService.OpenAsync<CreateOrUpdateRole>($"Update Role {user.Name}",
+        object? result = await dialogService.OpenAsync<CreateOrUpdateRole>($"Edit role · {user.Name}",
             new Dictionary<string, object> { { "UserDetails", user } },
-            new DialogOptions { Width = "50vw", Resizable = true, Draggable = true, Top = "5vh" });
+            EditorDialogBase.CreateOptions());
         if (result is true)
         {
             await GetListAsync();
         }
     }
 
-    private async Task DeleteRole(RoleDto roleDto)
+    private async Task DeleteRoleAsync(RoleDto roleDto)
     {
         bool? confirmed = await dialogService.Confirm(
-            $"Are you sure you want to delete role '{roleDto.Name}'?",
-            "Delete Role",
-            new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" });
+            $"Delete the role “{roleDto.Name}”?",
+            "Delete role",
+            ConfirmationOptions.Destructive("Delete"));
 
         if (confirmed == true)
         {
@@ -82,9 +83,9 @@ public partial class Roles(
         }
     }
 
-    private async Task LoadData(LoadDataArgs args)
+    private async Task LoadDataAsync(LoadDataArgs args)
     {
-        IsLoading = true;
+        _isLoading = true;
         await Task.Yield();
         _requestInput.SkipCount = args.Skip ?? 0;
         _requestInput.MaxResultCount = args.Top ?? 10;
@@ -93,19 +94,9 @@ public partial class Roles(
         await GetListAsync();
     }
 
-    private async Task ActionClicked(RadzenSplitButtonItem? item, RoleDto data)
+    private Task SearchAsync(string query)
     {
-        if (item is { Value: PermissionAction.Update })
-        {
-            await UpdateRole(data);
-        }
-        else if (item is { Value: PermissionAction.Create })
-        {
-            await AddRole();
-        }
-        else if (item is { Value: PermissionAction.Delete })
-        {
-            await DeleteRole(data);
-        }
+        _requestInput.Query = query;
+        return _grid.FirstPage(true);
     }
 }

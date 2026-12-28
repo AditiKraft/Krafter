@@ -21,7 +21,7 @@ public class CreateOrUpdateTenantRequestValidator : AbstractValidator<CreateOrUp
     {
         urls ??= new AppUrls();
         RuleFor(p => p.Name)
-            .NotNull().NotEmpty().WithMessage("You must enter Name")
+            .NotEmpty().WithMessage("Enter a tenant name.")
             .MaximumLength(40).WithMessage("Name cannot be longer than 40 characters")
             .Must(TextValue.IsValid).WithMessage("Name must contain valid Unicode text without null characters.");
 
@@ -45,9 +45,9 @@ public class CreateOrUpdateTenantRequestValidator : AbstractValidator<CreateOrUp
             .WithMessage("This identifier is reserved. Choose a different identifier.");
 
         RuleFor(p => p.IsActive)
-            .NotNull().WithMessage("IsActive is required");
+            .NotNull().WithMessage("Choose whether the tenant is active.");
 
         RuleFor(p => p.ValidUpto)
-            .NotNull().WithMessage("ValidUpto is required");
+            .NotNull().WithMessage("Choose an expiration date and time.");
     }
 }

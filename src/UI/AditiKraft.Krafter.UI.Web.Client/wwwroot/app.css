@@ -1589,6 +1589,245 @@ main.kr-message {
     }
 }
 
+/* Directories and editor dialogs */
+.kr-page-heading {
+    margin-bottom: 1.5rem;
+}
+
+.kr-page-heading p {
+    margin: 0;
+}
+
+.kr-directory .kr-grid {
+    --rz-grid-toolbar-background-color: var(--kr-surface);
+    --rz-grid-border-radius: var(--rz-card-border-radius);
+    --rz-grid-cell-padding: .625rem 1rem;
+    --rz-grid-header-cell-padding: .875rem 0;
+    --rz-grid-header-title-padding-inline: 1rem 0;
+    --rz-grid-header-padding: 1rem;
+    --rz-grid-header-cell-border: none;
+    --rz-grid-right-cell-border: none;
+    --rz-grid-cell-line-height: 1.5rem;
+    --rz-grid-cell-focus-outline: var(--rz-outline-focus);
+    --rz-grid-cell-focus-outline-offset: -2px;
+    border: var(--rz-border-normal);
+    border-radius: var(--rz-card-border-radius);
+    background: var(--kr-surface);
+    box-shadow: var(--kr-shadow-sm);
+}
+
+.kr-grid .kr-search-label {
+    display: none;
+}
+
+.kr-grid .kr-search {
+    width: min(21rem, 100%);
+    padding-inline-end: .25rem;
+    gap: .25rem;
+    margin: 0;
+}
+
+.kr-grid .kr-icon-button {
+    block-size: 2.25rem;
+    flex-shrink: 0;
+    inline-size: 2.25rem;
+}
+
+.kr-grid .kr-icon-button:hover {
+    background: var(--kr-selected);
+}
+
+.kr-grid .rz-group-header {
+    background: var(--kr-surface);
+    padding: .875rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+
+.kr-grid .rz-custom-header {
+    flex: 1 1 17rem;
+    min-width: 0;
+}
+
+.kr-grid .rz-column-picker {
+    width: min(100%, 13rem);
+    margin: 0;
+}
+
+.kr-grid .rz-column-picker > .rz-dropdown {
+    width: 100%;
+}
+
+/* The picker exposes the collection type through a redundant text input. */
+.kr-grid .rz-column-picker > .rz-dropdown > .rz-helper-hidden-accessible {
+    display: none;
+}
+
+[role="listbox"][aria-multiselectable="true"] > [role="option"]:focus-visible {
+    outline: var(--rz-outline-focus);
+    outline-offset: -2px;
+}
+
+.kr-grid .rz-grid-filter-icon[role="button"] {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    display: inline-grid;
+    place-items: center;
+}
+
+.kr-grid td .rz-button.rz-button-md {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+    padding: .5rem;
+}
+
+.kr-grid .rz-grid-filter-icon.rz-grid-filter-active {
+    background: var(--kr-primary);
+    color: var(--kr-on-primary) !important;
+    border-radius: .25rem;
+}
+
+.kr-empty {
+    margin: 2rem;
+    text-align: center;
+    color: var(--kr-muted);
+}
+
+.kr-status {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    padding: .125rem .625rem;
+    font-weight: 500;
+    font-size: .8125rem;
+    border-radius: 2rem;
+    background: var(--kr-subtle);
+    color: var(--kr-text-secondary);
+}
+
+.kr-status.is-active {
+    color: var(--kr-success-strong);
+    background: var(--kr-success-soft);
+}
+
+.kr-status.is-active::before {
+    content: "";
+    width: .4375rem;
+    height: .4375rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.rz-dropdown-chips .rz-chip .rz-button {
+    background-color: var(--kr-selected);
+    color: var(--kr-text);
+}
+
+.rz-dropdown-chips .rz-chip .rz-button:hover {
+    background-color: var(--kr-hover);
+}
+
+.kr-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .75rem;
+    padding-top: 1.25rem;
+    border-top: var(--rz-border-normal);
+}
+
+.rz-button.rz-light:not(:disabled):not(.rz-state-disabled) {
+    color: var(--kr-text);
+    background: var(--kr-subtle);
+}
+
+.rz-button.rz-light:hover:not(:disabled):not(.rz-state-disabled) {
+    background: var(--kr-selected);
+}
+
+@media (max-width: 768px) {
+    .kr-directory {
+        container-type: inline-size;
+    }
+
+    .kr-grid .rz-column-picker,
+    .kr-grid .kr-search {
+        width: 100%;
+    }
+
+    .kr-grid .rz-data-row > td {
+        /* Remove Radzen's inline column minimums once rows have stacked. */
+        min-width: 0 !important;
+        box-shadow: none;
+        position: static;
+        display: grid;
+        grid-template-columns: 40% minmax(0, 1fr);
+        text-align: start !important;
+        align-items: center;
+        gap: .5rem;
+    }
+
+    .kr-grid .rz-data-row > td .rz-column-title {
+        color: var(--kr-muted);
+        padding: 0;
+        font-weight: 500;
+        white-space: normal;
+    }
+
+    .kr-grid .rz-data-row > td .rz-cell-data {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .kr-grid .rz-data-row + .rz-data-row {
+        border-top: var(--rz-border-normal);
+    }
+
+    @container (max-width: 17rem) {
+        .kr-grid .rz-data-row > td {
+            grid-template-columns: minmax(0, 1fr);
+            gap: .125rem;
+            padding-inline: .625rem;
+        }
+
+        .kr-grid .rz-group-header {
+            padding-inline: .625rem;
+        }
+
+        .kr-grid .kr-search-label {
+            display: block;
+            margin-bottom: .375rem;
+            font-weight: 500;
+        }
+
+        .kr-grid .kr-search input::placeholder {
+            opacity: 0;
+        }
+
+        .kr-grid .rz-column-picker > .rz-dropdown,
+        .kr-grid .rz-column-picker .rz-dropdown-label {
+            height: auto;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    /* Radzen pins editors to the top on phones. Keep space around the
+       dialog and scroll the form below its title on short screens. */
+    .rz-dialog:not(.rz-dialog-confirm):not(.rz-dialog-alert) {
+        inset-block-start: auto !important;
+        border-radius: var(--rz-dialog-border-radius);
+    }
+
+    .rz-dialog {
+        --rz-dialog-content-padding: 1rem;
+        --rz-dialog-title-padding-inline: 1rem;
+    }
+}
+
 @media print {
     .kr-nav,
     .kr-header,

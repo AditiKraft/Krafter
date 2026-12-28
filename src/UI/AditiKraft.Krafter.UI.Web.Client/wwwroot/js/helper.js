@@ -190,6 +190,112 @@ function setupHeader(application, signal) {
     }, { signal });
 }
 
+// Radzen recreates header icons on sort, filter and column changes.
+window.prepareKrafterGrid = function (search) {
+    const grid = search.closest('.kr-grid');
+
+    // After a save Radzen replaces the rows, including the button that just
+    // regained focus. Follow its stable ID unless the user has moved on.
+    let action;
+    const rows = new MutationObserver(() => {
+        if (action.isConnected) return;
+        rows.disconnect();
+        if (document.activeElement === document.body && grid.isConnected) {
+            (document.getElementById(action.id) ?? search.querySelector('input')).focus();
+        }
+    });
+    grid.addEventListener('focusin', event => {
+        rows.disconnect();
+        if (event.target.matches('.rz-data-row button[id]')) {
+            action = event.target;
+            rows.observe(grid, { childList: true, subtree: true });
+        }
+    });
+    grid.addEventListener('focusout', event => {
+        if (event.relatedTarget) rows.disconnect();
+    });
+
+    const header = grid.querySelector('thead');
+    if (header) {
+        const describeIcons = () => {
+            for (const icon of header.querySelectorAll('.rz-sortable-column-icon:not([aria-hidden])')) {
+                icon.setAttribute('aria-hidden', 'true');
+            }
+            for (const filter of header.querySelectorAll('.rz-grid-filter-icon:not([role])')) {
+                filter.setAttribute('role', 'button');
+                filter.setAttribute('aria-label', 'Filter by ' + filter.closest('th').getAttribute('aria-label'));
+                filter.tabIndex = 0;
+            }
+        };
+        new MutationObserver(describeIcons).observe(header, { childList: true, subtree: true });
+        describeIcons();
+        header.addEventListener('keydown', event => {
+            if (!event.target.matches('.rz-grid-filter-icon') || !['Enter', ' '].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation(); // Keep the column's Enter-to-sort handler out of filter commands.
+            // Radzen uses mousedown for on-demand filters and click for pre-rendered ones.
+            event.target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            event.target.click();
+        });
+    }
+
+    // The picker renders a collection name in a hidden text box and puts
+    // plain list items in a listbox. Keep Radzen responsible for selection.
+    const picker = grid.querySelector('.rz-column-picker > .rz-dropdown');
+    const panel = picker?.querySelector('.rz-multiselect-panel');
+    if (!panel) return;
+
+    const label = picker.querySelector('.rz-dropdown-label');
+    picker.querySelector('.rz-dropdown-trigger').setAttribute('aria-hidden', 'true');
+    picker.setAttribute('role', 'button');
+    picker.setAttribute('aria-haspopup', 'listbox');
+    picker.setAttribute('aria-controls', panel.id);
+    panel.querySelector('input[type=checkbox]')?.setAttribute('aria-label', 'Select all optional columns');
+
+    const update = () => {
+        const open = panel.classList.contains('rz-open');
+        const opening = open && picker.getAttribute('aria-expanded') !== 'true';
+        picker.setAttribute('aria-label', 'Choose columns, ' + label.textContent.trim());
+        picker.setAttribute('aria-expanded', String(open));
+        const list = panel.querySelector('[role="listbox"]');
+        if (!list) return;
+        list.setAttribute('aria-label', 'Optional columns');
+        list.setAttribute('aria-multiselectable', 'true');
+        for (const option of list.children) {
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', String(!!option.querySelector('.rz-chkbox-box.rz-state-active')));
+            option.querySelector('.rz-chkbox')?.setAttribute('aria-hidden', 'true');
+            option.tabIndex = option === list.firstElementChild ? 0 : -1;
+        }
+        if (opening) list.firstElementChild?.focus();
+    };
+    // The panel is moved to the body on open. Observe it directly.
+    const observer = new MutationObserver(update);
+    observer.observe(picker, { childList: true, characterData: true, subtree: true });
+    observer.observe(panel, { childList: true, subtree: true, attributeFilter: ['class'] });
+    update();
+
+    panel.addEventListener('keydown', event => {
+        const item = event.target.closest('[role="option"]');
+        if (event.key === 'Escape' || event.key === 'Tab') {
+            Radzen.closePopup(panel.id);
+            picker.focus();
+            return;
+        }
+        if (!item) return;
+        switch (event.key) {
+            case 'ArrowDown': item.nextElementSibling?.focus(); break;
+            case 'ArrowUp': item.previousElementSibling?.focus(); break;
+            case 'Home': item.parentElement.firstElementChild?.focus(); break;
+            case 'End': item.parentElement.lastElementChild?.focus(); break;
+            case 'Enter':
+            case ' ': item.click(); break;
+            default: return;
+        }
+        event.preventDefault();
+    });
+};
+
 // Recovery codes are downloaded locally; they are never sent to a service or put in a URL query.
 window.krafterDownloadRecoveryCodes = function (codes) {
     const blob = new Blob([codes], { type: 'text/plain;charset=utf-8' });

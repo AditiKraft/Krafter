@@ -1,42 +1,21 @@
 @using AditiKraft.Krafter.UI.Web.Client.Features.Roles.Common
 @inherits AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs.EditorDialogBase
-<RadzenTemplateForm Data="@CreateUserRequest" Submit="@((CreateUserRequest input) => SubmitAsync(input))" @onkeydown="OnEditorKeyDown">
-    <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())" />
+<ValidatedForm TItem="CreateUserRequest" Data="@CreateUserRequest" Submit="@SubmitAsync" @onkeydown="OnEditorKeyDown">
     <fieldset disabled="@IsSaving" class="kr-editor-fields">
-    <RadzenStack>
+        <ValidatedField For="@(() => CreateUserRequest.FirstName)" Label="First name" Required="true" Context="validation">
+            <RadzenTextBox Immediate="true" Style="width: 100%" @bind-Value="@CreateUserRequest.FirstName" Name="FirstName"
+                           @attributes="validation" />
+        </ValidatedField>
 
+        <ValidatedField For="@(() => CreateUserRequest.LastName)" Label="Last name" Required="true" Context="validation">
+            <RadzenTextBox Immediate="true" Style="width: 100%" @bind-Value="@CreateUserRequest.LastName" Name="LastName"
+                           @attributes="validation" />
+        </ValidatedField>
 
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="First Name" Component="FirstName" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.FirstName" Name="FirstName" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.FirstName)" />
-        </RadzenRow>
-
-
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Last Name" Component="LastName" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.LastName" Name="LastName" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.LastName)" />
-        </RadzenRow>
-
-
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Phone Number" Component="PhoneNumber" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.PhoneNumber" Name="PhoneNumber" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.PhoneNumber)" />
-        </RadzenRow>
+        <ValidatedField For="@(() => CreateUserRequest.PhoneNumber)" Label="Phone number (optional)" Context="validation">
+            <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.PhoneNumber" Name="PhoneNumber"
+                           @attributes="validation" type="tel" inputmode="tel" />
+        </ValidatedField>
 
         @if (IsExisting && canViewRoles)
         {
@@ -51,47 +30,33 @@
                     <RadzenButton ButtonType="ButtonType.Button" Text="Retry" Disabled="@IsSaving" Click="@LoadRolesAsync" />
                 </div>
             }
-            <RadzenRow AlignItems="AlignItems.Center">
-                <RadzenColumn Size="12" SizeMD="2">
-                    <RadzenLabel Text="Roles" Component="Roles" />
-                </RadzenColumn>
-                <RadzenColumn Size="12" SizeMD="10">
-                    @if (canUpdateRoles)
-                    {
-                        <MultiSelectRoleDropDownDataGrid Value="@CreateUserRequest.Roles" ValueChanged="@ChangeRoles" SelectionData="@roleSelectionData" Disabled="@(!CanEditRoles)" />
-                    }
-                    else if (rolesLoaded)
-                    {
-                        <span>@(originalRoles.Count == 0 ? "No roles" : string.Join(", ", userRoles.Where(role => role.Enabled).Select(role => role.RoleName)))</span>
-                    }
-                </RadzenColumn>
+            <div class="kr-field">
+                <RadzenLabel Text="Roles" Component="Roles" />
+                @if (canUpdateRoles)
+                {
+                    <MultiSelectRoleDropDownDataGrid Value="@CreateUserRequest.Roles" ValueChanged="@ChangeRoles" SelectionData="@roleSelectionData" Disabled="@(!CanEditRoles)" />
+                }
+                else if (rolesLoaded)
+                {
+                    <span>@(originalRoles.Count == 0 ? "No roles" : string.Join(", ", userRoles.Where(role => role.Enabled).Select(role => role.RoleName)))</span>
+                }
                 <ValidationMessage For="@(() => CreateUserRequest.Roles)" />
-            </RadzenRow>
+            </div>
             @if (EmptyRoleSelection)
             {
                 <p role="alert">Keep at least one role selected. This editor cannot remove all roles.</p>
             }
         }
 
-
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Email" Component="Email" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.Email" Name="Email" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.Email)" />
-        </RadzenRow>
-
-
-    </RadzenStack>
+        <ValidatedField For="@(() => CreateUserRequest.Email)" Label="Email" Required="true" Context="validation">
+            <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.Email" Name="Email"
+                           @attributes="validation" type="email" spellcheck="false" autocorrect="off" inputmode="email" autocapitalize="none" />
+        </ValidatedField>
     </fieldset>
 
-    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" Gap="0.5rem"
-                 Class="rz-mt-4 rz-mb-2">
-        <RadzenButton ButtonType="ButtonType.Submit" Disabled="@(!CanSave)" IsBusy="IsSaving" Size="ButtonSize.Small" Icon="save" Text="Save" />
-        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat" Size="ButtonSize.Small" Icon="cancel"
+    <div class="kr-editor-actions">
+        <RadzenButton ButtonType="ButtonType.Submit" Disabled="@(!CanSave)" IsBusy="IsSaving" Text="Save" />
+        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
                       Text="Cancel" Disabled="@IsSaving" Click="@Cancel" />
-    </RadzenStack>
-</RadzenTemplateForm>
+    </div>
+</ValidatedForm>
