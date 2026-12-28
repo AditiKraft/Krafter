@@ -18,13 +18,13 @@ public class TokenRequestValidator : AbstractValidator<TokenRequest>
     {
         RuleFor(p => p.Email)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty()
+            .NotEmpty().WithMessage("Enter your email address.")
             .EmailAddress()
-            .WithMessage("Invalid Email Address.");
+            .WithMessage("Enter a valid email address.");
 
         RuleFor(p => p.Password)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty()
+            .NotEmpty().WithMessage("Enter your password.")
             .MaximumLength(PasswordLimits.MaximumLength)
             .When(p => !p.IsExternalLogin);
     }

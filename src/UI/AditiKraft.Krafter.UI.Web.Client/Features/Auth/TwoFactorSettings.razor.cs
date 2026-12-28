@@ -1,5 +1,6 @@
 using System.Text;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs;
 using AditiKraft.Krafter.UI.Web.Client.Common.Models;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
 
@@ -196,7 +197,7 @@ public partial class TwoFactorSettings(
     private Task RegenerateCodesAsync() => RunAsync(SettingsAction.RegenerateCodes, async () =>
     {
         if (await dialogs.Confirm("This invalidates every previous recovery code and session. Continue?",
-                "Replace recovery codes") == true)
+                "Replace recovery codes", ConfirmationOptions.Destructive("Replace codes")) == true)
         {
             HandleRecoveryCodes(await AuthApiErrors.CallAsync(() => api.RegenerateAsync(proof)));
         }
@@ -220,7 +221,7 @@ public partial class TwoFactorSettings(
     private Task DisableAsync() => RunAsync(SettingsAction.Disable, async () =>
     {
         if (await dialogs.Confirm("Disable two-factor authentication and revoke your previous sessions?",
-                "Disable two-factor authentication") != true)
+                "Disable two-factor authentication", ConfirmationOptions.Destructive("Disable")) != true)
         {
             return;
         }

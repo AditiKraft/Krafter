@@ -54,6 +54,11 @@ window.setStoredDisplayOptions = function (rightToLeft, wcag) {
     setDisplayPreference('wcagColors', String(wcag));
 };
 
+window.focusFirstInvalidField = function (form) {
+    const invalid = form.querySelector('[aria-invalid="true"]:not(:disabled)');
+    (invalid?.closest('.rz-chkbox') ?? invalid)?.focus();
+};
+
 // Radzen 8.3 handles opening and trapping focus. It recreates its title-bar
 // button after a failed save and does not restore focus when a dialog closes.
 function observeDialogs(application, overlays) {

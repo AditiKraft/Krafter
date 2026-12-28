@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AditiKraft.Krafter.Contracts.Contracts.Auth;
+using AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs;
 using AditiKraft.Krafter.UI.Web.Client.Common.Models;
 using AditiKraft.Krafter.UI.Web.Client.Features.Auth.Common;
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
@@ -178,7 +179,8 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
         if (editingId is null || string.IsNullOrWhiteSpace(editedName)) return;
         var result = await AuthApiErrors.CallAsync(() => api.RenameAsync(new RenamePasskeyRequest
         {
-            CredentialId = editingId, Name = editedName.Trim()
+            CredentialId = editingId,
+            Name = editedName.Trim()
         }));
         if (result.IsError) { error = result.Message; return; }
         editingId = null;
@@ -187,7 +189,7 @@ public partial class PasskeySettings(IPasskeyApi api, ITwoFactorApi twoFactor, N
 
     private Task DeleteAsync(UserPasskeyDto key) => WithProofAsync(async submitted =>
     {
-        var options = new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" };
+        ConfirmOptions options = ConfirmationOptions.Destructive("Delete");
         RenderFragment message = builder => builder.AddContent(0,
             $"Delete “{key.Name}” ({KeyDetails(key)}) and sign out on all devices? You will need another sign-in method.");
         if (await dialogs.Confirm(message, "Delete passkey", options) != true || disposed)

@@ -975,7 +975,8 @@ h1:focus {
     container-type: inline-size;
 }
 
-.kr-hero {
+.kr-hero,
+.kr-auth-panel::before {
     background: var(--kr-ink) url("brand/layers.svg") no-repeat center / contain;
     color: var(--kr-white);
 }
@@ -1104,34 +1105,33 @@ h1:focus {
     margin-inline-start: auto;
 }
 
-/* Shared login and password panels. */
-.kr-auth-panel {
-    width: 100%;
-    max-width: 880px;
-    margin: 24px auto;
+#main > .kr-auth-panel {
+    max-width: 59rem;
+    display: grid;
+    grid-template-columns: .95fr 1.05fr;
+    margin-block: auto;
+    border: var(--rz-border-normal);
+    border-radius: 1.25rem;
     overflow: hidden;
-    border: 1px solid var(--kr-border);
-    border-radius: 12px;
     background: var(--kr-surface);
-    box-shadow: var(--kr-shadow-sm);
+    box-shadow: var(--kr-shadow-raised);
 }
 
-.kr-auth-panel .rz-card {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    padding: 20px;
-    height: 100%;
+.kr-auth-panel::before {
+    content: "";
+    min-height: 27rem;
 }
 
-.kr-auth-panel .kr-auth-intro {
-    background: var(--kr-subtle);
-    text-align: start;
-    border-inline-start: 4px solid var(--kr-primary);
+.kr-auth-panel > div {
+    min-width: 0;
+    padding: clamp(2rem, 4vw, 3.5rem);
+    align-self: center;
 }
 
-.kr-auth-intro .rz-text-h3 {
-    color: var(--kr-text);
+.kr-auth-panel h1 {
+    font-size: clamp(1.375rem, 1rem + 4vw, 2rem);
+    line-height: 1.18;
+    overflow-wrap: anywhere;
 }
 
 .kr-auth-panel p,
@@ -1176,6 +1176,51 @@ h1:focus {
 .kr-auth-panel :is(.rz-textbox, .rz-password, .rz-button),
 .kr-settings :is(.rz-textbox, .rz-password) {
     width: 100%;
+}
+
+.kr-auth-panel .rz-button {
+    min-height: 2.875rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin-block: .25rem;
+    font-weight: 500;
+}
+
+.kr-auth-panel .rz-button.rz-light:not(:disabled) {
+    background: var(--kr-surface);
+    border: var(--rz-border-normal);
+    color: var(--kr-text);
+}
+
+.kr-auth-panel .rz-button.rz-light:hover:not(:disabled) {
+    background: var(--kr-hover);
+}
+
+.google-login-button img {
+    width: 1.2rem;
+    height: 1.2rem;
+}
+
+.kr-divider {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    color: var(--kr-muted);
+    margin: 1rem 0;
+}
+
+.kr-divider::before,
+.kr-divider::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--kr-border);
+}
+
+.kr-back {
+    justify-content: center;
+    margin-top: 1.5rem;
+    text-decoration: none;
 }
 
 /* Account and display settings */
@@ -1520,13 +1565,19 @@ main.kr-message {
         z-index: 3;
     }
 
-    .kr-auth-panel {
-        margin-block: 16px;
+    #main > .kr-auth-panel {
+        max-width: 28rem;
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .kr-auth-panel .rz-card {
-        padding: 24px;
+    .kr-auth-panel::before {
+        display: none;
     }
+
+    .kr-auth-panel > div {
+        padding: min(1.5rem, 6vw);
+    }
+
     .kr-settings > .rz-card,
     .kr-popover {
         padding: min(1.25rem, 5vw);

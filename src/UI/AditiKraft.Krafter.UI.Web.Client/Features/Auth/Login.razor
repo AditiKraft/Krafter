@@ -3,97 +3,65 @@
 @using AditiKraft.Krafter.Contracts.Contracts.Auth
 @inject IJSRuntime Js
 @inject IPasskeyLoginApi Passkeys
-<RadzenRow Gap="0" Class="kr-auth-panel">
 
-    @if (IsMobileDevice == false)
-    {
-        <RadzenColumn Size="12" SizeMD="4">
-            <RadzenCard Class="kr-auth-intro">
-                <RadzenText TextStyle="TextStyle.H3" TagName="TagName.H2" Class="rz-mb-3">Welcome!</RadzenText>
-                <RadzenText TextStyle="TextStyle.H6">Join the world's largest community!</RadzenText>
-                <RadzenText TextStyle="TextStyle.Body2">Let's get started with your <strong>30 days</strong> trial.</RadzenText>
-            </RadzenCard>
-        </RadzenColumn>
-    }
-
-    <RadzenColumn Size="12" SizeMD="8">
-        <RadzenCard>
-            <RadzenText TextAlign="TextAlign.Center" TextStyle="TextStyle.H5" TagName="TagName.H2" Class="rz-mb-3">
-                Login
-            </RadzenText>
-
-            <RadzenStack JustifyContent="JustifyContent.Center" AlignItems="AlignItems.Center">
-                <RadzenButton ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
-                              class="google-login-button" Disabled="isBusy" aria-label="Sign in with Google" Click="@StartGoogleLoginAsync">
-                    <RadzenImage Path="@(themeManager.CurrentActive == ThemeManager.ThemePreference.Light ? "login-with-google-dark.svg" : "login-with-google-light.svg")"
-                                 AlternateText="" aria-hidden="true" />
-                </RadzenButton>
-                @if (authenticationService.PendingChallenge is null)
+<PageTitle>Sign in · Krafter</PageTitle>
+<section class="kr-auth-panel kr-login">
+    <div>
+        @if (!string.IsNullOrEmpty(DisplayError))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false" role="alert">@DisplayError</RadzenAlert>
+        }
+        @if (authenticationService.PendingChallenge is not null)
+        {
+            <h1>Two-factor verification</h1>
+            <p>Enter the code from your authenticator app or use a recovery code.</p>
+            <RadzenTemplateForm TItem="TwoFactorRequest" Data="@verification" Submit="@VerifyTwoFactorAsync">
+                <RadzenLabel Text="Verification or recovery code" Component="VerificationCode" />
+                <RadzenTextBox Name="VerificationCode" required spellcheck="false" autocapitalize="none" autocorrect="off"
+                               Disabled="isBusy" @bind-Value="verification.Code" autocomplete="one-time-code" />
+                <div class="rz-my-3 kr-check">
+                    <RadzenCheckBox @bind-Value="verification.UseRecoveryCode" Name="UseRecoveryCode" Disabled="isBusy" />
+                    <RadzenLabel Component="UseRecoveryCode" Text="Use a recovery code" />
+                </div>
+                @if (verification.UseRecoveryCode)
                 {
-                    <RadzenButton Text="Sign in with a passkey" Icon="key" ButtonType="ButtonType.Button"
-                                  ButtonStyle="ButtonStyle.Light" Disabled="isBusy" Click="@SignInWithPasskeyAsync" />
+                    <p role="status">If this is your last code, keep it handy. Within five minutes of signing in, go to
+                        Account → Two-factor authentication and enter it again to replace a lost authenticator.</p>
                 }
-            </RadzenStack>
-
-            <RadzenText TextAlign="TextAlign.Center" TextStyle="TextStyle.Body1" Class="rz-my-2">
-                Or
-            </RadzenText>
-
-            @if (!string.IsNullOrEmpty(DisplayError))
-            {
-                <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false" role="alert">@DisplayError</RadzenAlert>
-            }
-            @if (authenticationService.PendingChallenge is not null)
-            {
-                <RadzenText TagName="TagName.H2">Two-factor verification</RadzenText>
-                <p>Enter your authenticator code. If you lost your authenticator, use one of your recovery codes.</p>
-                <RadzenTemplateForm TItem="TwoFactorRequest" Data="@verification" Submit="@VerifyTwoFactorAsync">
-                    <RadzenLabel Text="Verification or recovery code" Component="VerificationCode" />
-                    <RadzenTextBox Name="VerificationCode" Disabled="isBusy" @bind-Value="verification.Code" autocomplete="one-time-code" Style="width:100%" />
-                    <div class="rz-my-3">
-                        <RadzenCheckBox @bind-Value="verification.UseRecoveryCode" Name="UseRecoveryCode" Disabled="isBusy" />
-                        <RadzenLabel Component="UseRecoveryCode" Text="Use a recovery code" />
-                    </div>
-                    @if (verification.UseRecoveryCode)
-                    {
-                        <p role="status">If this is your last code, keep it handy. Within five minutes of signing in, go to
-                            Account → Two-factor authentication and enter it again to replace a lost authenticator.</p>
-                    }
-                    <RadzenButton ButtonType="ButtonType.Submit" Text="Verify" IsBusy="isBusy" />
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelVerification" Disabled="isBusy" />
-                </RadzenTemplateForm>
-            }
-            else
-            {
-            <RadzenTemplateForm TItem="TokenRequest" Data="@TokenRequestInput" Submit="@CreateTokenAsync">
-                <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())"/>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenRow AlignItems="AlignItems.Center">
-                        <RadzenColumn Size="12" SizeMD="2">
-                            <RadzenLabel Text="Email" Component="Email"/>
-                        </RadzenColumn>
-                        <RadzenColumn Size="12" SizeMD="10">
-                            <RadzenTextBox Style="width: 100%" @bind-Value="@TokenRequestInput.Email" Name="Email" Disabled="isBusy"/>
-                        </RadzenColumn>
-                        <ValidationMessage For="@(() => TokenRequestInput.Email)"/>
-                    </RadzenRow>
-                    <RadzenRow AlignItems="AlignItems.Center">
-                        <RadzenColumn Size="12" SizeMD="2">
-                            <RadzenLabel Text="Password" Component="Password"/>
-                        </RadzenColumn>
-                        <RadzenColumn Size="12" SizeMD="10">
-                            <RadzenPassword Style="width: 100%" @bind-Value="@TokenRequestInput.Password" Name="Password" Immediate="true" Disabled="isBusy"/>
-                        </RadzenColumn>
-                        <ValidationMessage For="@(() => TokenRequestInput.Password)"/>
-                    </RadzenRow>
-                    <RadzenLink Path="account/forgot-password" Text="Forgot Password?"></RadzenLink>
-                </RadzenStack>
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Right" Gap="0.5rem" Class="rz-mt-4 rz-mb-2">
-                    <RadzenButton ButtonType="ButtonType.Submit" IsBusy="isBusy" Size="ButtonSize.Small" Icon="login" Text="Login" />
-                </RadzenStack>
+                <RadzenButton ButtonType="ButtonType.Submit" Text="Verify" IsBusy="isBusy" />
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelVerification" Disabled="isBusy" />
             </RadzenTemplateForm>
-            }
-
-        </RadzenCard>
-    </RadzenColumn>
-</RadzenRow>
+        }
+        else
+        {
+            <h1>Sign in</h1>
+            <p>Use your Krafter account to continue.</p>
+            <ValidatedForm TItem="TokenRequest" Data="@TokenRequestInput" Submit="@CreateTokenAsync">
+                <ValidatedField For="@(() => TokenRequestInput.Email)" Label="Email" Required="true" Context="validation">
+                    <RadzenTextBox @bind-Value="@TokenRequestInput.Email" Name="Email"
+                                   @attributes="validation" type="email" Disabled="isBusy"
+                                   autocomplete="username" inputmode="email" spellcheck="false" autocorrect="off" enterkeyhint="next"
+                                   autocapitalize="none" Placeholder="you@example.com" />
+                </ValidatedField>
+                <ValidatedField For="@(() => TokenRequestInput.Password)" Required="true" Context="validation">
+                    <div class="kr-row">
+                        <RadzenLabel Text="Password" Component="Password" />
+                        <a href="/account/forgot-password">Forgot password?</a>
+                    </div>
+                    <RadzenPassword @bind-Value="@TokenRequestInput.Password" Name="Password" @attributes="validation" Immediate="true"
+                                    Disabled="isBusy" autocomplete="current-password" enterkeyhint="go" />
+                </ValidatedField>
+                <RadzenButton ButtonType="ButtonType.Submit" IsBusy="isBusy" Text="Sign in" />
+            </ValidatedForm>
+            <div class="kr-divider">or</div>
+            <RadzenButton Text="Sign in with a passkey" aria-label="Sign in with a passkey" Icon="key" ButtonType="ButtonType.Button"
+                          ButtonStyle="ButtonStyle.Light" Disabled="isBusy" Click="@SignInWithPasskeyAsync" />
+            <RadzenButton ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
+                          class="google-login-button" Disabled="isBusy" aria-label="Sign in with Google" Click="@StartGoogleLoginAsync">
+                <RadzenImage Path="@(themeManager.CurrentActive == ThemeManager.ThemePreference.Light ? "login-with-google-dark.svg" : "login-with-google-light.svg")"
+                             AlternateText="" aria-hidden="true" />
+                Sign in with Google
+            </RadzenButton>
+        }
+    </div>
+</section>
