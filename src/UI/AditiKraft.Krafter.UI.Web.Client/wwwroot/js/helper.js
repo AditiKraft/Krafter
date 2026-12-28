@@ -1,6 +1,6 @@
 // Subscribe after WebAssembly mounts Routes. During startup .NET cannot receive events yet.
 window.observeKrafterDisplay = function (routes, application, overlays) {
-    const mobile = window.matchMedia('(max-width: 768px), (max-width: 40em)');
+    const mobile = window.matchMedia('(max-width: 768px), (max-width: 40em), (max-width: 1024px) and (max-height: 480px)');
     const dark = window.matchMedia('(prefers-color-scheme: dark)');
     const events = new AbortController();
     const dialogs = observeDialogs(application, overlays);
