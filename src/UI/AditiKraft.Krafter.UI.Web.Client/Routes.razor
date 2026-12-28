@@ -5,12 +5,6 @@
 @implements IDisposable
 <RadzenComponents/>
 
-@if (!string.IsNullOrEmpty(_themeCssFile))
-{
-    <link rel="stylesheet" href="@_themeCssFile"/>
-}
-
-
 <CascadingValue Value="@IsMobileDevice">
 
     <InitializeSignalr></InitializeSignalr>
@@ -51,7 +45,6 @@
     public bool IsMobileDevice { get; set; }
 
     private DotNetObjectReference<Routes>? objRef;
-    private string _themeCssFile = string.Empty;
 
     private string NotFoundIllustration =>
         themeManager.CurrentActive == ThemeManager.ThemePreference.Dark ? "404-dark.svg" : "404.svg";
@@ -135,14 +128,6 @@
 
     private async Task OnThemeChanged(string preference)
     {
-        // if (preference.Contains("dark", StringComparison.OrdinalIgnoreCase))
-        // {
-        //     _themeCssFile = "brand/css/krafter-theme-dark.css"; // Update as needed
-        // }
-        // else
-        // {
-        //     _themeCssFile = "brand/css/krafter-theme.css"; // Update as needed
-        // }
         await InvokeAsync(StateHasChanged);
     }
 

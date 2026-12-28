@@ -45,17 +45,6 @@ window.setStoredThemePreference = function (theme) {
     localStorage.setItem('themePreference', theme);
 };
 
-// Apply theme based on preference
-window.applyThemePreference = function () {
-    const preference = window.getStoredThemePreference();
-
-    if (preference === 'auto') {
-        return window.detectSystemTheme();
-    }
-
-    return preference; // 'dark' or 'light'
-};
-
 // Recovery codes are downloaded locally; they are never sent to a service or put in a URL query.
 window.krafterDownloadRecoveryCodes = function (codes) {
     const blob = new Blob([codes], { type: 'text/plain;charset=utf-8' });

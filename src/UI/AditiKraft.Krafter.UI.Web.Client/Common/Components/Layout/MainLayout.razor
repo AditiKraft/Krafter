@@ -37,7 +37,7 @@
             @Body
         </ChildContent>
     </RadzenBody>
-    <RadzenSidebar @ref="@(sidebar0)" @bind-Expanded="@_sidebarExpanded" class="demos-sidebar" style="display: flex; flex-direction: column">
+    <RadzenSidebar @ref="@(sidebar0)" @bind-Expanded="@_sidebarExpanded" style="display: flex; flex-direction: column">
         <AuthorizeView>
             <Authorized>
                 <div style="padding: 0.5rem">
@@ -104,14 +104,6 @@
     </RadzenFooter>
 
 </RadzenLayout>
-
-
-@if (!_rendered)
-{
-    <div class="rz-app-loading">
-        <div class="logo-loading"></div>
-    </div>
-}
 
 @code {
 

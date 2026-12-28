@@ -28,20 +28,11 @@ public partial class MainLayout(
     private RadzenButton _rtlInfo = default!;
     private bool _sidebarExpanded = true;
     private bool _configSidebarExpanded = false;
-    private bool _rendered;
 
     private IEnumerable<Menu> menus = new List<Menu>();
 
     private ICollection<string>? cachedPermissionsAsync = new List<string>();
     public Response<string>? AppInfo { get; set; }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            _rendered = true;
-        }
-    }
 
     protected override async Task OnInitializedAsync()
     {
