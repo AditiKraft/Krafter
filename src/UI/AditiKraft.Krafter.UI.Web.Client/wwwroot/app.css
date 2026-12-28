@@ -408,24 +408,19 @@ h4 {
     font-weight: 600;
 }
 
-a,
-.btn-link {
+a {
     color: var(--kr-link);
 }
 
-a:hover,
-.btn-link:hover {
+a:hover {
     color: var(--kr-link-hover);
 }
 
-a:active,
-.btn-link:active {
+a:active {
     color: var(--kr-link-active);
 }
 
-article a:visited,
-.rz-html a:visited,
-.kr-docs a:visited {
+.rz-html a:visited {
     color: var(--kr-link-visited);
 }
 
@@ -469,75 +464,48 @@ button.google-login-button.rz-button:focus-visible {
     display: block;
 }
 
-.rz-button.rz-button-md,
-.btn {
+.rz-button.rz-button-md {
     min-height: 2rem;
     padding: 0.375rem 0.875rem;
     border-radius: 4px;
 }
 
-.rz-button.rz-button-lg,
-.btn-lg {
+.rz-button.rz-button-lg {
     min-height: 2.5rem;
     border-radius: 4px;
 }
 
-.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):not(:disabled):not(.rz-state-disabled),
-.btn-primary:not(:disabled) {
+.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary);
     border: 1px solid var(--kr-primary-border);
     color: #FFFFFF;
 }
 
-.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):hover:not(:disabled):not(.rz-state-disabled),
-.btn-primary:hover:not(:disabled) {
+.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):hover:not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary-hover);
     border-color: var(--kr-primary-border);
     color: #FFFFFF;
 }
 
-.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):active:not(:disabled):not(.rz-state-disabled),
-.btn-primary:active:not(:disabled) {
+.rz-button.rz-primary:not(.rz-variant-outlined):not(.rz-variant-text):active:not(:disabled):not(.rz-state-disabled) {
     background: var(--kr-primary-active);
     border-color: var(--kr-primary-border);
     color: #FFFFFF;
 }
 
 /* Keep keyboard focus separate from the primary button boundary. */
-.rz-button.rz-primary:not(:disabled):not(.rz-state-disabled):focus-visible,
-.btn-primary:focus-visible {
+.rz-button.rz-primary:not(:disabled):not(.rz-state-disabled):focus-visible {
     outline: 2px solid var(--kr-focus);
     outline-offset: 2px;
 }
 
 .rz-button:disabled,
-.rz-button.rz-state-disabled,
-.btn:disabled {
+.rz-button.rz-state-disabled {
     background: var(--kr-subtle);
     border-color: var(--kr-border);
     color: var(--kr-disabled);
     box-shadow: none;
     opacity: 1;
-}
-
-.form-control {
-    background: var(--kr-surface);
-    color: var(--kr-text);
-    border: 1px solid var(--kr-border-strong);
-    border-radius: 4px;
-}
-
-.form-control:focus {
-    background: var(--kr-surface);
-    color: var(--kr-text);
-    border-color: var(--kr-focus);
-    outline: 2px solid var(--kr-focus);
-    outline-offset: 2px;
-    box-shadow: none;
-}
-
-.form-control::placeholder {
-    color: var(--kr-muted);
 }
 
 .valid.modified:not([type=checkbox]) {
@@ -683,22 +651,6 @@ button.google-login-button.rz-button:focus-visible {
     justify-content: center;
     align-items: center;
     height: 100vh;
-}
-
-.content {
-    padding-top: 8px;
-}
-
-.blazor-error-boundary {
-    background: var(--kr-error-soft);
-    color: var(--kr-error-strong);
-    border-inline-start: 4px solid var(--kr-error);
-    padding: 12px;
-    border-radius: 6px;
-}
-
-.blazor-error-boundary::after {
-    content: "An error has occurred.";
 }
 
 @media (max-width: 768px) {

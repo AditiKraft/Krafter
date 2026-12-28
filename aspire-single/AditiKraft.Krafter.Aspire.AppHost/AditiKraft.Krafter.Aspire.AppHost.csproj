@@ -13,6 +13,7 @@
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <!-- StreamJsonRpc still requests an older MessagePack release. -->
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <!-- Source development uses the combined host in src-single. Generated projects use src. -->

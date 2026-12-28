@@ -9,6 +9,7 @@ Some parent libraries still request older transitive packages. Explicit referenc
 | Consumer | Explicit security floor | Reason |
 | --- | --- | --- |
 | Both Aspire AppHosts | MessagePack 2.5.307 | StreamJsonRpc requests an older 2.5 release; this stays within its supported major version. |
+| Both Aspire AppHosts and the build tool | YamlDotNet 18.1.2 | Aspire and Fallout request versions affected by [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h). |
 | Backend and split UI.Web | Microsoft.Bcl.Cryptography 10.0.16 | JwtBearer pulls in IdentityModel.Tokens, which requests 10.0.2. The single host inherits the patched version from Backend. |
 | Backend and its consumers | Newtonsoft.Json 13.0.4 | TickerQ Dashboard's legacy ASP.NET dependency graph requests 11.0.2. |
 | Build tool | System.Security.Cryptography.Xml 10.0.16 | Replaces Fallout's older XML dependency and requires the matching patched System.Security.Cryptography.Pkcs 10.0.16. |
