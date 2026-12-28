@@ -15,6 +15,7 @@
     <PackageReference Include="System.Runtime.Serialization.Formatters" />
     <!-- Fallout's XML/MSBuild dependencies require the patched XML/PKCS pair. -->
     <PackageReference Include="System.Security.Cryptography.Xml" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>
