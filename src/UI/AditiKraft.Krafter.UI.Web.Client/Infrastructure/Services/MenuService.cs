@@ -29,7 +29,7 @@ public class MenuService
                     Name = "Passkeys",
                     Path = "account/passkeys",
                     Icon = "key",
-                    Description = "Sign in with a fingerprint, face scan or device PIN.",
+                    Description = "Use your face, fingerprint or PIN.",
                     Tags = ["security", "passkeys", "sign-in"]
                 },
                 new Menu
@@ -37,7 +37,7 @@ public class MenuService
                     Name = "Two-factor authentication",
                     Path = "account/two-factor",
                     Icon = "verified_user",
-                    Description = "Add a verification step with an authenticator app.",
+                    Description = "Verify with an authenticator app.",
                     Tags = ["security", "2fa", "mfa", "authenticator"]
                 },
                 new Menu
@@ -45,7 +45,7 @@ public class MenuService
                     Name = "Change password",
                     Path = "account/change-password",
                     Icon = "lock",
-                    Description = "Update the password you use to sign in.",
+                    Description = "Update your account password.",
                     Tags = ["security", "password"]
                 },
                 new Menu
@@ -53,7 +53,7 @@ public class MenuService
                     Name = "Appearance",
                     Path = "appearance",
                     Icon = "contrast",
-                    Description = "Choose a theme and set the reading direction.",
+                    Description = "Set your theme and text direction.",
                     Tags = ["theme", "light", "dark", "rtl"]
                 }
             ]
@@ -70,7 +70,7 @@ public class MenuService
                     Name = "Users",
                     Path = ApiRoutes.Users,
                     Title = "User Management",
-                    Description = "Review user profiles and account status.",
+                    Description = "Review profiles and status.",
                     Icon = "people",
                     Tags = new[] { "users", "accounts", "profiles", "authentication" },
                     Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Users)
@@ -80,7 +80,7 @@ public class MenuService
                     Name = "Roles",
                     Path = ApiRoutes.Roles,
                     Title = "Role Management",
-                    Description = "Review roles and the permissions they grant.",
+                    Description = "Check what each role can do.",
                     Icon = "admin_panel_settings",
                     Tags = new[] { "roles", "permissions", "access control", "user groups" },
                     Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Roles)
@@ -92,7 +92,7 @@ public class MenuService
                     Icon = "business",
                     Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Tenants),
                     Title = "Tenant Management",
-                    Description = "Check tenant access and expiration dates.",
+                    Description = "Review access and expiry dates.",
                     Tags = new[] { "tenants", "multi-tenancy", "organizations", "clients" }
                 }
             }.Where(item => TenantSettings.TenancyMode != TenancyMode.Single || item.Path != ApiRoutes.Tenants).ToArray()

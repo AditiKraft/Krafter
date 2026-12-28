@@ -12,7 +12,7 @@
                 <div>
                     <span class="kr-eyebrow">Workspace</span>
                     <h1>Welcome@(context.User.GetFirstName() is { Length: > 0 } name ? $", {name}" : "")</h1>
-                    <p>Manage your sign-in methods and personalize your workspace.</p>
+                    <p>Manage your account security and appearance.</p>
                 </div>
             </header>
             @{
@@ -37,19 +37,19 @@
             <header class="kr-hero kr-welcome">
                 <div>
                     <h1>Welcome to Krafter</h1>
-                    <p>Sign in to your workspace to manage your account and security settings.</p>
+                    <p>Sign in to manage your account and security settings.</p>
                     <a href="/login" class="kr-action">Sign in <RadzenIcon aria-hidden="true" Icon="arrow_forward" /></a>
                 </div>
             </header>
             <div class="kr-links">
                 <a href="/account/forgot-password">
                     <RadzenIcon aria-hidden="true" Icon="lock_reset" />
-                    <span><strong>Forgot your password?</strong>Request a reset link by email.</span>
+                    <span><strong>Forgot your password?</strong>Get a reset link by email.</span>
                     <RadzenIcon aria-hidden="true" Icon="arrow_forward" />
                 </a>
                 <a href="/appearance">
                     <RadzenIcon aria-hidden="true" Icon="contrast" />
-                    <span><strong>Appearance</strong>Set your theme and reading direction.</span>
+                    <span><strong>Appearance</strong>Set your theme and text direction.</span>
                     <RadzenIcon aria-hidden="true" Icon="arrow_forward" />
                 </a>
             </div>

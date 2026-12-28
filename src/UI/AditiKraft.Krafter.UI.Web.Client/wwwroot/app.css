@@ -1452,46 +1452,158 @@ main.kr-message {
     transform: scaleX(-1);
 }
 
-/* Respond to available reading space, including the sidebar and text scaling. */
-@container (max-width: 43rem) {
-    .kr-links {
-        grid-template-columns: 1fr;
+/* Keep the illustration beside the greeting while there is room for both. */
+@container (max-width: 56rem) {
+    .kr-hero {
+        padding: clamp(1rem, 4.6cqi, 1.5rem);
+        padding-inline-end: min(34cqi, 9rem);
+        background-size: min(33cqi, 7.5rem) auto;
+        background-position: 98% center;
+        border-radius: var(--rz-card-border-radius);
+        margin-bottom: 1rem;
     }
 
-    .kr-hero {
-        background-size: 40% auto;
-    }
-}
-
-@container (max-width: 30rem) {
-    .kr-hero {
-        background-size: auto min(12rem, 54cqi);
-        background-position: center top !important;
-        padding: min(12rem, 54cqi) min(1.5rem, 6cqi) 2rem;
+    :dir(rtl).kr-hero {
+        background-position: 2% center;
     }
 
     .kr-hero > div {
         max-width: none;
     }
 
+    .kr-eyebrow {
+        margin-bottom: .375rem;
+        font-size: .6875rem;
+    }
+
+    .kr-hero h1 {
+        font-size: clamp(1.5rem, 1.1rem + 2cqi, 1.875rem);
+        margin-bottom: .375rem;
+        line-height: 1.2;
+        letter-spacing: -.04em;
+        text-wrap: balance;
+    }
+
+    .kr-hero p {
+        font-size: .875rem;
+        line-height: 1.45;
+        text-wrap: balance;
+    }
+
+    .kr-welcome .kr-action {
+        margin-top: 1rem;
+        min-height: 44px;
+        padding: .625rem 1rem;
+    }
+
+    .kr-home h2 {
+        margin: 1.125rem 0 .5rem;
+        font-size: 1.0625rem;
+    }
+
     .kr-links a {
-        padding: min(1rem, 4cqi);
-        gap: min(1rem, 4cqi);
+        padding: 1rem;
+        gap: .75rem;
     }
 }
 
-@container (max-width: 17rem) {
+/* One continuous list per group on phones and in narrow content areas. */
+@container (max-width: 43rem) {
+    .kr-links {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+        border: var(--rz-border-normal);
+        border-radius: var(--rz-card-border-radius);
+    }
+
     .kr-links a {
-        flex-direction: column;
-        align-items: flex-start;
+        padding: .625rem min(.875rem, 3.5cqi);
+        gap: min(.75rem, 3cqi);
+        min-height: 44px;
+        border: 0;
+        border-radius: 0;
+        color: var(--kr-text-secondary);
+        line-height: 1.35;
+    }
+
+    .kr-links a:first-child {
+        border-start-start-radius: inherit;
+        border-start-end-radius: inherit;
+    }
+
+    .kr-links a:last-child {
+        border-end-start-radius: inherit;
+        border-end-end-radius: inherit;
+    }
+
+    .kr-links a + a {
+        border-top: var(--rz-border-normal);
+    }
+
+    .kr-links a:is(:hover, :active) {
+        background: var(--kr-hover);
+        color: var(--kr-text);
+    }
+
+    .kr-shell .kr-links a:focus-visible {
+        outline-offset: -2px;
+    }
+
+    .kr-links strong {
+        font-size: .9375rem;
+        margin-bottom: .125rem;
+    }
+
+    .kr-links .rzi:first-child {
+        inline-size: 2.125rem;
+        block-size: 2.125rem;
+        padding: .4375rem;
+        font-size: 1.25rem;
+        border-radius: .625rem;
+    }
+
+    .kr-links .rzi:last-child {
+        font-size: 1.125rem;
+        color: var(--kr-muted);
+    }
+}
+
+@container (max-width: 20rem) {
+    .kr-hero {
+        background-image: none;
+        padding-inline-end: 1rem;
     }
 
     .kr-links .rzi:last-child {
         display: none;
     }
+}
 
-    .kr-hero h1 {
-        font-size: 1.5rem;
+@container (max-width: 17rem) {
+    .kr-links .rzi:first-child {
+        display: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .kr-hero {
+        background: Canvas;
+        color: CanvasText;
+        padding: clamp(1rem, 4.6cqi, 2rem);
+    }
+
+    .kr-hero > div {
+        max-width: none;
+    }
+
+    .kr-hero p {
+        color: CanvasText;
+    }
+
+    .kr-welcome .kr-action {
+        background: Canvas;
+        color: LinkText;
+        border: 1px solid currentColor;
     }
 }
 
