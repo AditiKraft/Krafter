@@ -6,6 +6,24 @@
     font-display: swap;
 }
 
+/* Keep icon ligatures available while Radzen swaps theme stylesheets. */
+@font-face {
+    font-family: "Material Symbols";
+    src: url("_content/Radzen.Blazor/fonts/MaterialSymbolsOutlined.woff2") format("woff2");
+    font-weight: 100 700;
+}
+
+:where(.kr-shell .rzi) {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    font-style: normal;
+    font-family: "Material Symbols";
+    font-size: var(--rz-icon-size);
+    line-height: 1;
+    white-space: nowrap;
+}
+
 :root {
     color-scheme: light;
     --kr-ink: #111111;
