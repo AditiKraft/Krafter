@@ -1,18 +1,13 @@
 using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Auth;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace AditiKraft.Krafter.UI.Web.Client.Common.Components.Layout;
 
 public partial class TopRight(
     IAuthenticationService authenticationService,
-    NavigationManager navigationManager,
     AccountSecurityNavigationGuard securityNavigationGuard,
     NotificationService notificationService
 ) : ComponentBase
 {
-    private string PasswordUrl => QueryHelpers.AddQueryString(
-        "/account/change-password", "ReturnUrl", navigationManager.ToBaseRelativePath(navigationManager.Uri));
-
     private async Task SignOutAsync()
     {
         if (securityNavigationGuard.BlockingMessage is { } message)

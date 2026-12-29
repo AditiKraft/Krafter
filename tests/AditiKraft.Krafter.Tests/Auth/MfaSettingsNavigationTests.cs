@@ -679,7 +679,7 @@ public sealed class MfaSettingsNavigationTests
 
         public Task GlobalLogoutAsync() => RunAsync(async () =>
         {
-            var menu = new TopRight(Authentication, Navigation, Guard, Notifications);
+            var menu = new TopRight(Authentication, Guard, Notifications);
             MethodInfo signOut = typeof(TopRight).GetMethod("SignOutAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await (Task)signOut.Invoke(menu, null)!;
         });

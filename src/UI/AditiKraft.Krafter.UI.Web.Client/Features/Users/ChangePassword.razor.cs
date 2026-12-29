@@ -10,9 +10,6 @@ public partial class ChangePassword(
 {
     public ChangePasswordRequest ChangePasswordRequest { get; set; } = new();
 
-    [SupplyParameterFromQuery(Name = "ReturnUrl")]
-    public string ReturnUrl { get; set; } = default!;
-
     public bool IsBusy { get; set; }
     private bool passwordChanged;
     private string? signOutError;
