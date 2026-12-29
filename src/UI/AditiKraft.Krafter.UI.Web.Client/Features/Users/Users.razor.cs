@@ -36,14 +36,9 @@ public partial class Users(
         await GetListAsync();
     }
 
-    private async Task GetListAsync(bool resetPaginationData = false)
+    private async Task GetListAsync()
     {
         _isLoading = true;
-        if (resetPaginationData)
-        {
-            _requestInput.SkipCount = 0;
-        }
-
         _response = await api.CallAsync(() => usersApi.GetUsersAsync(_requestInput));
         _isLoading = false;
         await InvokeAsync(StateHasChanged);

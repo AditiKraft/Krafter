@@ -14,12 +14,9 @@ public partial class Roles(
     private bool _isLoading = true;
 
     private readonly GetRequestInput _requestInput = new();
-    public string IdentifierBasedOnPlacement = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
-        IdentifierBasedOnPlacement = nameof(Roles);
-
         LocalAppState.CurrentPageTitle = "Roles";
 
         await GetListAsync();
@@ -27,14 +24,9 @@ public partial class Roles(
 
     private Response<PaginationResponse<RoleDto>>? _response = new() { Data = new PaginationResponse<RoleDto>() };
 
-    private async Task GetListAsync(bool resetPaginationData = false)
+    private async Task GetListAsync()
     {
         _isLoading = true;
-        if (resetPaginationData)
-        {
-            _requestInput.SkipCount = 0;
-        }
-
         _response = await api.CallAsync(() => rolesApi.GetRolesAsync(_requestInput));
 
         _isLoading = false;

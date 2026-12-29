@@ -33,14 +33,9 @@ public partial class Tenants(
         await GetListAsync();
     }
 
-    private async Task GetListAsync(bool resetPaginationData = false)
+    private async Task GetListAsync()
     {
         _isLoading = true;
-        if (resetPaginationData)
-        {
-            _requestInput.SkipCount = 0;
-        }
-
         _response = await api.CallAsync(() => tenantsApi.GetTenantsAsync(_requestInput));
         _isLoading = false;
         await InvokeAsync(StateHasChanged);
