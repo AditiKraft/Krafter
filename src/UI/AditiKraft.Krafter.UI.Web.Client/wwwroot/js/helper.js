@@ -35,7 +35,12 @@ function getDisplayPreference(name) {
 }
 
 function setDisplayPreference(name, value) {
-    try { localStorage.setItem(name, value); } catch { displayPreferences.set(name, value); }
+    try {
+        localStorage.setItem(name, value);
+        displayPreferences.delete(name);
+    } catch {
+        displayPreferences.set(name, value);
+    }
 }
 
 window.getStoredThemePreference = () => getDisplayPreference('themePreference') || 'auto';
