@@ -1,6 +1,6 @@
 # Krafter AI Agent Instructions (Single-Host Mode)
 
-> **READ THIS FIRST**: This is the entry point for AI agents working on the Krafter project.
+> **READ THIS FIRST**: This is the entry point for AI agents working on the Krafter project. Paths are relative to the solution root.
 
 ## 1. Overview
 Krafter is a .NET 10 full-stack application with combined Backend API and Blazor UI in a single process:
@@ -51,7 +51,7 @@ This project uses a **single-host topology** — everything runs in ONE process.
 └─────────────────────────────────────────────────────────────┘
 ```
 
-For URL settings, hosting-mode routing, tenant domains, CORS, or Google callbacks, read [Configure application URLs](docs/url-configuration.md) before changing code or configuration.
+For URL settings, hosting-mode routing, tenant domains, CORS, or Google callbacks, read `docs/url-configuration.md` before changing code or configuration.
 
 ## 2.1 New Feature Flow (Short Version)
 1. If a feature-level `AGENTS.md` exists, read it first.
@@ -164,12 +164,12 @@ refactor(tenants): consolidate tenant operations
 ## 8. AGENTS.md Evolution & Maintenance
 
 Keep instructions accurate and feature-specific; update examples and references when code moves.
-Read [instruction maintenance](docs/agent-instructions-maintenance.md) before changing guidance.
+Read `docs/agent-instructions-maintenance.md` before changing guidance.
 Ask user approval before creating new instruction files. Prefer updating existing guidance and linking detailed docs.
 
-See [architecture guidelines](docs/architecture-guidelines.md) for operation cohesion, shared invariants, and validation.
+See `docs/architecture-guidelines.md` for operation cohesion, shared invariants, and validation.
 
 ---
-Last Updated: 2026-09-12
-Verified Against: Directory.Packages.props, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, AGENTS.single.md, src/AditiKraft.Krafter.Backend/AGENTS.md, src/AditiKraft.Krafter.Backend/Infrastructure/Persistence/AGENTS.md, src/AditiKraft.Krafter.Backend/Infrastructure/Jobs/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Auth/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Users/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Roles/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Tenants/AGENTS.md, src/AditiKraft.Krafter.Contracts/AGENTS.md, src/UI/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Refit/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Users/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Roles/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Tenants/AGENTS.md, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
+Last Updated: 2026-12-29
+Verified Against: Directory.Packages.props, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiHostServiceRegistration.cs, AGENTS.md, src/AditiKraft.Krafter.Backend/AGENTS.md, src/AditiKraft.Krafter.Backend/Infrastructure/Persistence/AGENTS.md, src/AditiKraft.Krafter.Backend/Infrastructure/Jobs/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Auth/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Users/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Roles/AGENTS.md, src/AditiKraft.Krafter.Backend/Features/Tenants/AGENTS.md, src/AditiKraft.Krafter.Contracts/AGENTS.md, src/UI/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Infrastructure/Refit/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Auth/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Users/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Roles/AGENTS.md, src/UI/AditiKraft.Krafter.UI.Web.Client/Features/Tenants/AGENTS.md, docs/url-configuration.md, src/AditiKraft.Krafter.Contracts/Common/AppUrls.cs, src/UI/AditiKraft.Krafter.UI.Web/Infrastructure/Hosting/UiUrlConfiguration.cs
 ---

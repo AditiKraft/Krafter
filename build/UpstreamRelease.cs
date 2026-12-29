@@ -75,24 +75,40 @@ internal partial class Build
             {
                 string hive = Path.Combine(workspace, "template-hive");
                 RunDotNet(workspace, "new", "install", TemplatePackagePath, "--debug:custom-hive", hive);
-                foreach ((string template, string name) in new[]
-                         { ("krafter", "ReleaseSplit"), ("krafter-single", "ReleaseSingle") })
+                foreach ((string template, string name, string instructions) in new[]
+                         {
+                             ("krafter", "ReleaseSplit", "AGENTS.split.md"),
+                             ("krafter-single", "ReleaseSingle", "AGENTS.single.md")
+                         })
                 {
                     string output = Path.Combine(workspace, name);
                     RunDotNet(workspace, "new", template, "--name", name, "--output", output,
                         "--no-update-check", "--debug:custom-hive", hive);
                     if (Directory.EnumerateFiles(output, "*.Templates.csproj").Any() ||
+                        File.Exists(Path.Combine(output, "build", "pack-and-install.cmd")) ||
                         File.Exists(Path.Combine(output, "build", "UpstreamRelease.cs")) ||
                         File.Exists(Path.Combine(output, "build", "UpstreamReleaseBranch.cs")) ||
                         File.Exists(Path.Combine(output, ".github", "workflows", "main.yml")) ||
                         File.Exists(Path.Combine(output, ".github", "workflows", "publish-images.yml")))
-                        throw new InvalidOperationException("Generated applications must not contain the upstream publisher.");
+                    {
+                        throw new InvalidOperationException("Generated applications must exclude template packaging and publishing tools.");
+                    }
+
+                    string expectedInstructions = File.ReadAllText(RootDirectory / "docs" / "templates" / instructions)
+                        .Replace("AditiKraft.Krafter", name, StringComparison.Ordinal);
+                    if (File.ReadAllText(Path.Combine(output, "AGENTS.md")) != expectedInstructions ||
+                        Directory.EnumerateFiles(output, "AGENTS.*.md", SearchOption.AllDirectories).Any())
+                    {
+                        throw new InvalidOperationException($"{template} must generate only its own root instructions.");
+                    }
 
                     // Exercise the generated default entry point without any release credentials.
                     RunDotNet(output, "run", "--project", "build/_build.csproj", "--", "--configuration", "Release");
 
                     if (Environment.GetEnvironmentVariable("KRAFTER_TEST_PASSKEYS") == "1")
+                    {
                         RunProcess(RootDirectory, "python3", "tests/operations/verify-generated-passkeys.py", output, template);
+                    }
                 }
             }
             finally

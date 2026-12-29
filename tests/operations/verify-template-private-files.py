@@ -140,8 +140,7 @@ def verify(source, dotnet, revision, workspace):
         destination = template / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text("// Harmless upstream-only publishing fixture.\n")
-    for solution in ("AditiKraft.Krafter.slnx", "AditiKraft.Krafter.Single.slnx"):
-        (template / solution).write_text("<Solution />\n")
+    (template / "AditiKraft.Krafter.slnx").write_text("<Solution />\n")
 
     roots = {Path("."), Path("nested"), Path("src/AditiKraft.Krafter.Backend")}
     for config in (".template.config/template.json", ".template.config-single/template.json"):
