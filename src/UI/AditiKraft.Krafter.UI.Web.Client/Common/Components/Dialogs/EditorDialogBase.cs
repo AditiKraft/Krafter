@@ -3,10 +3,18 @@ namespace AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs;
 public abstract class EditorDialogBase(DialogService dialogService) : ComponentBase, IDisposable
 {
     [CascadingParameter] public Dialog? EditorDialog { get; set; }
-    private bool showClose;
+    private bool _showClose;
 
     protected bool IsSaving { get; private set; }
     protected bool IsDisposed { get; private set; }
+
+    // Options are mutable while an editor saves. Each dialog needs its own instance.
+    public static DialogOptions CreateOptions() => new()
+    {
+        Width = "34rem",
+        Resizable = true,
+        Draggable = true
+    };
 
     protected override void OnInitialized()
     {
@@ -14,7 +22,7 @@ public abstract class EditorDialogBase(DialogService dialogService) : ComponentB
         {
             // Radzen installs its Escape handler only on the first render. Route dismissal
             // through this editor's Cancel/Escape handler so it can honor the pending save.
-            showClose = EditorDialog.Options.ShowClose;
+            _showClose = EditorDialog.Options.ShowClose;
             EditorDialog.Options.CloseDialogOnEsc = false;
             EditorDialog.Options.CloseDialogOnOverlayClick = false;
         }
@@ -28,10 +36,7 @@ public abstract class EditorDialogBase(DialogService dialogService) : ComponentB
         }
 
         IsSaving = true;
-        if (EditorDialog is not null)
-        {
-            EditorDialog.Options.ShowClose = false;
-        }
+        EditorDialog?.Options.ShowClose = false;
         return true;
     }
 
@@ -40,10 +45,7 @@ public abstract class EditorDialogBase(DialogService dialogService) : ComponentB
         if (!IsDisposed)
         {
             IsSaving = false;
-            if (EditorDialog is not null)
-            {
-                EditorDialog.Options.ShowClose = showClose;
-            }
+            EditorDialog?.Options.ShowClose = _showClose;
         }
     }
 

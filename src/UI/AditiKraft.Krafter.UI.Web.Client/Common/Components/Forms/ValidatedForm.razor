@@ -1,0 +1,49 @@
+@typeparam TItem
+@inject IJSRuntime Js
+
+@* Keep the Contracts validator in charge, including on native email and required inputs. *@
+<RadzenTemplateForm @ref="_form" TItem="TItem" Data="@Data" Submit="@Submit" InvalidSubmit="@OnInvalidSubmit"
+                    @attributes="Attributes" novalidate>
+    <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())" />
+    <span class="visually-hidden" role="status">@_announcement</span>
+    <CascadingValue Name="AnnounceFieldError" Value="@((Action<string>)Announce)" IsFixed="true">
+        @ChildContent
+    </CascadingValue>
+</RadzenTemplateForm>
+
+@code {
+    [Parameter, EditorRequired] public TItem Data { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<TItem> Submit { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private RadzenTemplateForm<TItem> _form = default!;
+    private bool _focusError;
+    private string? _announcement;
+
+    private void Announce(string message)
+    {
+        if (_announcement == message)
+        {
+            return;
+        }
+
+        _announcement = message;
+        StateHasChanged();
+    }
+
+    private void OnInvalidSubmit()
+    {
+        _announcement = null;
+        _focusError = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusError)
+        {
+            _focusError = false;
+            await Js.InvokeVoidAsync("focusFirstInvalidField", _form.Element);
+        }
+    }
+}

@@ -1,5 +1,6 @@
 using AditiKraft.Krafter.Contracts.Common;
 using AditiKraft.Krafter.Contracts.Common.Enums;
+using AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs;
 using AditiKraft.Krafter.UI.Web.Client.Common.Models;
 
 namespace AditiKraft.Krafter.UI.Web.Client.Features.Tenants;
@@ -13,11 +14,11 @@ public partial class Tenants(
 ) : ComponentBase
 {
     public const string RoutePath = ApiRoutes.Tenants;
-    private RadzenDataGrid<TenantDto> grid = default!;
-    private bool IsLoading = true;
-    private GetRequestInput _requestInput = new();
+    private RadzenDataGrid<TenantDto> _grid = default!;
+    private bool _isLoading = true;
+    private readonly GetRequestInput _requestInput = new();
 
-    private Response<PaginationResponse<TenantDto>>? response = new() { Data = new PaginationResponse<TenantDto>() };
+    private Response<PaginationResponse<TenantDto>>? _response = new() { Data = new PaginationResponse<TenantDto>() };
 
     protected override async Task OnInitializedAsync()
     {
@@ -27,52 +28,47 @@ public partial class Tenants(
             return;
         }
 
-        LocalAppState.CurrentPageTitle = $"Tenants";
+        LocalAppState.CurrentPageTitle = "Tenants";
 
         await GetListAsync();
     }
 
-    private async Task GetListAsync(bool resetPaginationData = false)
+    private async Task GetListAsync()
     {
-        IsLoading = true;
-        if (resetPaginationData)
-        {
-            _requestInput.SkipCount = 0;
-        }
-
-        response = await api.CallAsync(() => tenantsApi.GetTenantsAsync(_requestInput));
-        IsLoading = false;
+        _isLoading = true;
+        _response = await api.CallAsync(() => tenantsApi.GetTenantsAsync(_requestInput));
+        _isLoading = false;
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task Add()
+    private async Task AddAsync()
     {
-        object? result = await dialogService.OpenAsync<CreateOrUpdateTenant>($"Add New Tenant",
-            new Dictionary<string, object> { { "TenantInput", new TenantDto() } },
-            new DialogOptions { Width = "40vw", Resizable = true, Draggable = true, Top = "5vh" });
+        object? result = await dialogService.OpenAsync<CreateOrUpdateTenant>("Add tenant",
+            new Dictionary<string, object> { { "TenantInput", new TenantDto { Name = string.Empty } } },
+            EditorDialogBase.CreateOptions());
         if (result is true)
         {
             await GetListAsync();
         }
     }
 
-    private async Task Update(TenantDto tenant)
+    private async Task UpdateAsync(TenantDto tenant)
     {
-        object? result = await dialogService.OpenAsync<CreateOrUpdateTenant>($"Update Tenant {tenant.Name}",
+        object? result = await dialogService.OpenAsync<CreateOrUpdateTenant>($"Edit tenant · {tenant.Name}",
             new Dictionary<string, object> { { "TenantInput", tenant } },
-            new DialogOptions { Width = "40vw", Resizable = true, Draggable = true, Top = "5vh" });
+            EditorDialogBase.CreateOptions());
         if (result is true)
         {
             await GetListAsync();
         }
     }
 
-    private async Task Delete(TenantDto input)
+    private async Task DeleteAsync(TenantDto input)
     {
         bool? confirmed = await dialogService.Confirm(
-            $"Are you sure you want to delete tenant '{input.Name}'?",
-            "Delete Tenant",
-            new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" });
+            $"Delete the tenant “{input.Name}”?",
+            "Delete tenant",
+            ConfirmationOptions.Destructive("Delete"));
 
         if (confirmed == true && !string.IsNullOrWhiteSpace(input.Id))
         {
@@ -87,9 +83,9 @@ public partial class Tenants(
         }
     }
 
-    private async Task LoadData(LoadDataArgs args)
+    private async Task LoadDataAsync(LoadDataArgs args)
     {
-        IsLoading = true;
+        _isLoading = true;
         await Task.Yield();
         _requestInput.SkipCount = args.Skip ?? 0;
         _requestInput.MaxResultCount = args.Top ?? 10;
@@ -98,19 +94,9 @@ public partial class Tenants(
         await GetListAsync();
     }
 
-    private async Task ActionClicked(RadzenSplitButtonItem? item, TenantDto data)
+    private Task SearchAsync(string query)
     {
-        if (item is { Value: PermissionAction.Update })
-        {
-            await Update(data);
-        }
-        else if (item is { Value: PermissionAction.Create })
-        {
-            await Add();
-        }
-        else if (item is { Value: PermissionAction.Delete })
-        {
-            await Delete(data);
-        }
+        _requestInput.Query = query;
+        return _grid.FirstPage(true);
     }
 }

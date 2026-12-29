@@ -37,8 +37,6 @@ public partial class Login(
     private string? passkeyError;
     private string? DisplayError => passkeyError ?? authenticationService.ErrorMessage ?? QueryErrorMessage ?? sessionCheckError;
 
-    [CascadingParameter] public bool IsMobileDevice { get; set; }
-
     private bool isBusy;
     public TokenRequest TokenRequestInput { get; set; } = new();
     private readonly TwoFactorRequest verification = new();

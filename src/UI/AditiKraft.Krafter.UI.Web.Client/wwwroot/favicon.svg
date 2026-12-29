@@ -1,13 +1,11 @@
-<svg width="100" height="100" viewBox="0 0 120 170" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMid meet">
-
-    <g>
-        <g id="icon">
-            <rect id="svg_1" fill="#202724" class="k-nav" rx="6" height="44" width="44" y="13" x="10"/>
-            <polygon id="svg_2" fill="#BD3E2D" class="k-grn" points="60,13 104,13 60,57 "/>
-            <rect id="svg_3" fill="#202724" class="k-nav" rx="6" height="44" width="44" y="63" x="10"/>
-            <polygon id="svg_4" fill="#BD3E2D" class="k-grn" points="60,63 104,63 104,107 "/>
-            <rect id="svg_5" fill="#BD3E2D" class="k-grn" rx="6" height="44" width="44" y="113" x="10"/>
-            <rect id="svg_6" fill="#202724" class="k-nav" rx="6" height="44" width="44" y="113" x="60"/>
-        </g>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="104" fill="#111111"/>
+  <g transform="translate(162 112) scale(2)" fill="#FFFFFF">
+    <rect width="44" height="44" rx="6"/>
+    <path d="M50 0H94L50 44Z"/>
+    <rect y="50" width="44" height="44" rx="6"/>
+    <path d="M50 50H94V94Z"/>
+    <rect y="100" width="44" height="44" rx="6"/>
+    <rect x="50" y="100" width="44" height="44" rx="6"/>
+  </g>
 </svg>

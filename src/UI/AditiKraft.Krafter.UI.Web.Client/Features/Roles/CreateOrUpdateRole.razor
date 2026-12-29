@@ -1,28 +1,15 @@
 @inherits AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs.EditorDialogBase
-<RadzenTemplateForm Data="@CreateUserRequest" Submit="@((CreateOrUpdateRoleRequest input) => SubmitAsync(input))" @onkeydown="OnEditorKeyDown">
-    <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())"/>
+<ValidatedForm TItem="CreateOrUpdateRoleRequest" Data="@CreateUserRequest" Submit="@SubmitAsync" @onkeydown="OnEditorKeyDown">
     <fieldset disabled="@IsSaving" class="kr-editor-fields">
-    <RadzenStack Gap="0.5rem" Orientation="Orientation.Vertical">
+        <ValidatedField For="@(() => CreateUserRequest.Name)" Label="Name" Required="true" Context="validation">
+            <RadzenTextBox Immediate="true" Style="width: 100%" Disabled="!string.IsNullOrWhiteSpace(UserDetails.Id)"
+                           @bind-Value="@CreateUserRequest.Name" Name="Name" @attributes="validation" />
+        </ValidatedField>
 
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="4">
-                <RadzenLabel Text="Name" Component="Name"/>
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="8">
-                <RadzenTextBox Style="width: 100%" Disabled="!string.IsNullOrWhiteSpace(UserDetails.Id)" @bind-Value="@CreateUserRequest.Name" Name="Name"/>
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.Name)"/>
-        </RadzenRow>
-
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="4">
-                <RadzenLabel Text="Description" Component="Description"/>
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="8">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateUserRequest.Description" Name="Description"/>
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateUserRequest.Description)"/>
-        </RadzenRow>
+        <ValidatedField For="@(() => CreateUserRequest.Description)" Label="Description" Required="true" Context="validation">
+            <RadzenTextBox Immediate="true" Style="width: 100%" @bind-Value="@CreateUserRequest.Description" Name="Description"
+                           @attributes="validation" />
+        </ValidatedField>
 
         @if (canViewPermissions)
         {
@@ -38,24 +25,19 @@
                 </div>
             }
 
-            <RadzenRow AlignItems="AlignItems.Center">
-                <RadzenColumn Size="12" SizeMD="4">
-                    <RadzenLabel Text="Permission" Component="FinalPermission"/>
-                </RadzenColumn>
-                <RadzenColumn Size="12" SizeMD="8">
-                    <RadzenDropDown TValue="List<string>" Style="width: 100%" Value="@CreateUserRequest.Permissions" ValueChanged="@ChangePermissions" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Name="FinalPermission"
-                                    Disabled="@(!CanEditPermissions)" Data="@GroupedData" DisabledProperty="IsGroup" ValueProperty="FinalPermission" TextProperty="FinalPermission" MaxSelectedLabels="1">
-                        <Template Context="product">
-                            @(product.Resource ?? product.FinalPermission)
-                        </Template>
-                    </RadzenDropDown>
-                </RadzenColumn>
-            </RadzenRow>
+            <div class="kr-field">
+                <RadzenLabel Text="Permissions" Component="FinalPermission"/>
+                <RadzenDropDown TValue="List<string>" Style="width: 100%" Value="@CreateUserRequest.Permissions" ValueChanged="@ChangePermissions" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Name="FinalPermission"
+                                Disabled="@(!CanEditPermissions)" Data="@GroupedData" DisabledProperty="IsGroup" ValueProperty="FinalPermission" TextProperty="FinalPermission" MaxSelectedLabels="1">
+                    <Template Context="product">
+                        @(product.Resource ?? product.FinalPermission)
+                    </Template>
+                </RadzenDropDown>
+            </div>
         }
-    </RadzenStack>
     </fieldset>
-    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" Gap="0.5rem" Class="rz-mt-4 rz-mb-2">
-        <RadzenButton ButtonType="ButtonType.Submit" Disabled="@(!CanSave)" IsBusy="IsSaving" Size="ButtonSize.Small" Icon="save" Text="Save" />
-        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat" Size="ButtonSize.Small" Icon="cancel" Text="Cancel" Disabled="@IsSaving" Click="@Cancel" />
-    </RadzenStack>
-</RadzenTemplateForm>
+    <div class="kr-editor-actions">
+        <RadzenButton ButtonType="ButtonType.Submit" Disabled="@(!CanSave)" IsBusy="IsSaving" Text="Save" />
+        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat" Text="Cancel" Disabled="@IsSaving" Click="@Cancel" />
+    </div>
+</ValidatedForm>

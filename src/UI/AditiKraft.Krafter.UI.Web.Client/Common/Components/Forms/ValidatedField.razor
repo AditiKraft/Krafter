@@ -1,0 +1,56 @@
+@using System.Linq.Expressions
+@typeparam TValue
+@implements IDisposable
+
+@{
+    var messages = Error is null ? EditContext.GetValidationMessages(_field).ToArray() : [Error];
+    var attributes = new Dictionary<string, object> { ["aria-invalid"] = messages.Length == 0 ? "false" : "true" };
+    if (Required)
+    {
+        attributes["required"] = true;
+    }
+    if (messages.Length != 0)
+    {
+        attributes["aria-describedby"] = _errorId;
+    }
+}
+<div class="kr-field" @onfocusout="AnnounceError">
+    @if (Label is not null)
+    {
+        <RadzenLabel Text="@Label" Component="@_field.FieldName" />
+    }
+    @ChildContent(attributes)
+    @if (messages.Length != 0)
+    {
+        <div id="@_errorId" role="@(Error is null ? null : "alert")">
+            @foreach (var message in messages)
+            {
+                <div class="validation-message">@message</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private EditContext EditContext { get; set; } = default!;
+    [CascadingParameter(Name = "AnnounceFieldError")] private Action<string> Announce { get; set; } = default!;
+    [Parameter, EditorRequired] public Expression<Func<TValue>> For { get; set; } = default!;
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<Dictionary<string, object>> ChildContent { get; set; } = default!;
+
+    private readonly string _errorId = $"error-{Guid.NewGuid():N}";
+    private FieldIdentifier _field;
+
+    protected override void OnInitialized() => EditContext.OnValidationStateChanged += Refresh;
+
+    protected override void OnParametersSet() => _field = FieldIdentifier.Create(For);
+
+    private void Refresh(object? sender, ValidationStateChangedEventArgs args) => StateHasChanged();
+
+    private void AnnounceError() =>
+        Announce(EditContext.GetValidationMessages(_field).FirstOrDefault() ?? string.Empty);
+
+    public void Dispose() => EditContext.OnValidationStateChanged -= Refresh;
+}

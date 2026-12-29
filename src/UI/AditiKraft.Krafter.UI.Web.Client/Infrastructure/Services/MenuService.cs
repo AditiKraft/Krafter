@@ -6,46 +6,71 @@ namespace AditiKraft.Krafter.UI.Web.Client.Infrastructure.Services;
 
 public class MenuService
 {
-    private Menu[] allMenus = new[]
-    {
+    public IEnumerable<Menu> Menus { get; } =
+    [
         new Menu
         {
             Name = "Home",
             Path = "/",
             Icon = "home",
-            Title = "Manage Courses",
-            Description =
-                "Manage courses, including creation, updates, and access control for course listings.",
-            Tags = new[] { "manage", "courses", "processes", "process" }
+            Title = "Home",
+            Description = "Open your workspace and account settings.",
+            Tags = ["workspace", "overview"]
         },
         new Menu
         {
             Name = "Account",
             Icon = "account_circle",
-            Children = new[]
-            {
+            Expanded = true,
+            Children =
+            [
                 new Menu
                 {
                     Name = "Passkeys",
                     Path = "account/passkeys",
                     Icon = "key",
-                    Title = "Passkeys",
-                    Tags = new[] { "security", "passkeys", "sign-in" }
+                    Description = "Use your face, fingerprint or PIN.",
+                    Tags = ["security", "passkeys", "sign-in"]
                 },
                 new Menu
                 {
                     Name = "Two-factor authentication",
                     Path = "account/two-factor",
-                    Icon = "security",
-                    Title = "Account security",
-                    Tags = new[] { "security", "2fa", "authenticator" }
+                    Icon = "verified_user",
+                    Description = "Verify with an authenticator app.",
+                    Tags = ["security", "2fa", "mfa", "authenticator"]
                 },
+                new Menu
+                {
+                    Name = "Change password",
+                    Path = "account/change-password",
+                    Icon = "lock",
+                    Description = "Update your account password.",
+                    Tags = ["security", "password"]
+                },
+                new Menu
+                {
+                    Name = "Appearance",
+                    Path = "appearance",
+                    Icon = "contrast",
+                    Description = "Set your theme and text direction.",
+                    Tags = ["theme", "light", "dark", "rtl"]
+                }
+            ]
+        },
+        new Menu
+        {
+            Name = "Administration",
+            Icon = "tune",
+            Expanded = true,
+            Children = new[]
+            {
                 new Menu
                 {
                     Name = "Users",
                     Path = ApiRoutes.Users,
                     Title = "User Management",
-                    Description = "Manage user accounts, including creation, updates, and access control.",
+                    Description = "Review profiles and status.",
                     Icon = "people",
                     Tags = new[] { "users", "accounts", "profiles", "authentication" },
                     Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Users)
@@ -55,29 +80,24 @@ public class MenuService
                     Name = "Roles",
                     Path = ApiRoutes.Roles,
                     Title = "Role Management",
-                    Description = "Manage user roles and associated permissions within the system.",
+                    Description = "Check what each role can do.",
                     Icon = "admin_panel_settings",
                     Tags = new[] { "roles", "permissions", "access control", "user groups" },
                     Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Roles)
+                },
+                new Menu
+                {
+                    Name = "Tenants",
+                    Path = ApiRoutes.Tenants,
+                    Icon = "business",
+                    Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Tenants),
+                    Title = "Tenant Management",
+                    Description = "Review access and expiry dates.",
+                    Tags = new[] { "tenants", "multi-tenancy", "organizations", "clients" }
                 }
-            }
-        },
-        new Menu
-        {
-            Name = "Tenants",
-            Path = ApiRoutes.Tenants,
-            Icon = "business",
-            Permission = PermissionDefinition.NameFor(PermissionAction.View, PermissionResource.Tenants),
-            Title = "Tenant Management",
-            Description = "Manage multiple tenants within the system, including creation and updates.",
-            Tags = new[] { "tenants", "multi-tenancy", "organizations", "clients" }
+            }.Where(item => TenantSettings.TenancyMode != TenancyMode.Single || item.Path != ApiRoutes.Tenants).ToArray()
         }
-    };
-
-    public IEnumerable<Menu> Menus =>
-        TenantSettings.TenancyMode == TenancyMode.Single
-            ? allMenus.Where(menu => menu.Path != ApiRoutes.Tenants)
-            : allMenus;
+    ];
 
     public static bool IsVisible(Menu menu, ICollection<string>? permissions)
     {
@@ -95,7 +115,7 @@ public class MenuService
     {
         if (string.IsNullOrEmpty(term))
         {
-            return allMenus;
+            return Menus;
         }
 
         bool Contains(string value) => value != null && value.Contains(term, StringComparison.OrdinalIgnoreCase);
@@ -110,7 +130,7 @@ public class MenuService
                 Icon = category.Icon,
                 Permission = category.Permission,
                 Expanded = true,
-                Children = category.Children?.Where(DeepFilter).Select(menu => new Menu
+                Children = category.Children?.Where(child => Filter(category) || DeepFilter(child)).Select(menu => new Menu
                 {
                     Name = menu.Name,
                     Path = menu.Path,
@@ -125,23 +145,13 @@ public class MenuService
     public Menu? FindCurrent(Uri uri)
     {
         IEnumerable<Menu> Flatten(IEnumerable<Menu> e) =>
-            e.SelectMany(c => c.Children != null ? Flatten(c.Children) : new[] { c });
+            e.SelectMany(c => c.Children?.Any() == true ? Flatten(c.Children) : new[] { c });
 
         return Flatten(Menus)
             .FirstOrDefault(menu => menu.Path == uri.AbsolutePath || $"/{menu.Path}" == uri.AbsolutePath);
     }
 
-    public string TitleFor(Menu menu)
-    {
-        if (menu != null && menu.Name != "Overview")
-        {
-            return menu.Title ?? $"Blazor {menu.Name} Component | Free UI Components by Radzen";
-        }
+    public string TitleFor(Menu menu) => menu.Title ?? menu.Name;
 
-        return "Free Blazor Components | 70+ UI controls by Radzen";
-    }
-
-    public string DescriptionFor(Menu menu) => menu?.Description ??
-                                               "The Radzen Blazor component library provides more than 70 UI controls for building rich ASP.NET Core web applications.";
+    public string DescriptionFor(Menu menu) => menu.Description;
 }
-

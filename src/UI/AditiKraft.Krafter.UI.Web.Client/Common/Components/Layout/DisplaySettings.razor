@@ -1,0 +1,48 @@
+@inject ThemeManager Manager
+@inject ThemeService Theme
+@implements IDisposable
+
+<fieldset class="kr-mode">
+    <legend>Theme</legend>
+    @foreach (var mode in new[] { ThemeManager.ThemePreference.Auto, ThemeManager.ThemePreference.Light, ThemeManager.ThemePreference.Dark })
+    {
+        <label>
+            <input type="radio" name="@_group" value="@mode" checked="@(Manager.CurrentPreference == mode)"
+                   @onchange="() => Manager.SetThemePreference(mode)" />
+            <RadzenIcon aria-hidden="true" Icon="@(mode switch { ThemeManager.ThemePreference.Auto => "desktop_windows", ThemeManager.ThemePreference.Light => "light_mode", _ => "dark_mode" })" />
+            @mode
+        </label>
+    }
+</fieldset>
+<div class="kr-option">
+    <RadzenLabel Text="Right-to-left layout" Component="@($"{_group}-rtl")" id="@($"{_group}-rtl-label")" />
+    <RadzenSwitch Name="@($"{_group}-rtl")" role="switch" aria-labelledby="@($"{_group}-rtl-label")"
+                  aria-checked="@(Theme.RightToLeft == true ? "true" : "false")" Value="@(Theme.RightToLeft == true)"
+                  Change="@(value => Manager.SetDisplayOptionsAsync(value, Theme.Wcag == true))" />
+</div>
+<div class="kr-option">
+    <RadzenLabel Text="Radzen WCAG colors" Component="@($"{_group}-wcag")" id="@($"{_group}-wcag-label")" />
+    <RadzenSwitch Name="@($"{_group}-wcag")" role="switch" aria-labelledby="@($"{_group}-wcag-label")"
+                  aria-checked="@(Theme.Wcag == true ? "true" : "false")" Value="@(Theme.Wcag == true)"
+                  Change="@(value => Manager.SetDisplayOptionsAsync(Theme.RightToLeft == true, value))" />
+</div>
+
+@code {
+    private readonly string _group = $"theme-{Guid.NewGuid():N}";
+
+    protected override void OnInitialized()
+    {
+        Manager.ThemeChangeRequested += RefreshAsync;
+        Theme.ThemeChanged += OnOptionsChanged;
+    }
+
+    private void OnOptionsChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task RefreshAsync(string _) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Manager.ThemeChangeRequested -= RefreshAsync;
+        Theme.ThemeChanged -= OnOptionsChanged;
+    }
+}

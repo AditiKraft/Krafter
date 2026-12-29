@@ -1,18 +1,19 @@
-﻿@using Radzen.Blazor.Rendering;
-<RadzenButton ButtonStyle="ButtonStyle.Light" Shade="Shade.Lighter" Variant="Variant.Outlined" @ref="button" Icon="notifications" Click="@(args => popup.ToggleAsync(button.Element))"/>
-
-<Popup @ref="popup" Lazy="true" Open="@OnOpen"
-       Style="display:none;position:absolute;height:300px;width:600px;padding:5px;border:var(--rz-panel-border);background-color:var(--rz-panel-background-color);">
-    <ChildContent>
-
-
-        <h1> notification will go here</h1>
-
-        @foreach (var message in _messages)
-        {
-            <li>@message</li>
-        }
-
-    </ChildContent>
-
-</Popup>
+<button type="button" class="kr-icon-button" popovertarget="notifications" aria-label="Notifications" title="Notifications">
+    <RadzenIcon aria-hidden="true" Icon="notifications" />
+</button>
+<section class="kr-popover" id="notifications" popover="auto" aria-label="Notifications">
+    <h2>Notifications</h2>
+    @if (_messages.Count == 0)
+    {
+        <p>No new notifications.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var message in _messages)
+            {
+                <li>@message</li>
+            }
+        </ul>
+    }
+</section>

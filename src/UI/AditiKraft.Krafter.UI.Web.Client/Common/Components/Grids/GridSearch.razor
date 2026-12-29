@@ -1,0 +1,54 @@
+@inject IJSRuntime Js
+
+<form @ref="_search" role="search" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <label for="@_id" class="kr-search-label">@Label</label>
+    <div class="kr-search">
+        <input id="@_id" aria-label="@Label" placeholder="@Label" maxlength="256" enterkeyhint="search" spellcheck="false"
+               autocorrect="off" autocapitalize="none" @bind="_query" @bind:event="oninput" />
+        @if (_query.Length > 0 || _hasSearch)
+        {
+            <button type="button" class="kr-icon-button" aria-label="Clear search" @onclick="ClearAsync" disabled="@Busy">
+                <RadzenIcon aria-hidden="true" Icon="close" />
+            </button>
+        }
+        <button type="submit" class="kr-icon-button" aria-label="Search" disabled="@Busy">
+            <RadzenIcon aria-hidden="true" Icon="search" />
+        </button>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<string> Search { get; set; }
+    [Parameter] public bool Busy { get; set; }
+
+    private readonly string _id = $"search-{Guid.NewGuid():N}";
+    private ElementReference _search;
+    private string _query = string.Empty;
+    private bool _hasSearch;
+
+    public static void LabelHeader<TItem>(DataGridCellRenderEventArgs<TItem> cell) =>
+        cell.Attributes["aria-label"] = cell.Column.Title;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Js.InvokeVoidAsync("prepareKrafterGrid", _search);
+        }
+    }
+
+    private Task ClearAsync()
+    {
+        _query = string.Empty;
+        return SubmitAsync();
+    }
+
+    private Task SubmitAsync()
+    {
+        if (Busy) return Task.CompletedTask;
+        _query = _query.Trim();
+        _hasSearch = _query.Length > 0;
+        return Search.InvokeAsync(_query);
+    }
+}

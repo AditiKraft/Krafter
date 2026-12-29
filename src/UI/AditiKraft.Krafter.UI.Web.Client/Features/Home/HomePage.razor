@@ -1,14 +1,58 @@
 @page "/"
-@using AditiKraft.Krafter.UI.Web.Client.Infrastructure.Services
-@inject IFormFactor FormFactor
+@using AditiKraft.Krafter.Contracts.Common.Auth
+@using AditiKraft.Krafter.Contracts.Common.Extensions
+@inject MenuService Navigation
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Home · Krafter</PageTitle>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app running on <em>@factor</em> using <em>@platform</em>.
-
-@code {
-    private string factor => FormFactor.GetFormFactor();
-    private string platform => FormFactor.GetPlatform();
-}
+<div class="kr-home">
+    <AuthorizeView>
+        <Authorized>
+            <header class="kr-hero">
+                <div>
+                    <span class="kr-eyebrow">Workspace</span>
+                    <h1>Welcome@(context.User.GetFirstName() is { Length: > 0 } name ? $", {name}" : "")</h1>
+                    <p>Manage your account security and appearance.</p>
+                </div>
+            </header>
+            @{
+                var permissions = context.User.FindAll(AppClaimTypes.Permission).Select(claim => claim.Value).ToArray();
+            }
+            @foreach (var group in Navigation.Menus.Where(menu => menu.Children?.Any() == true && MenuService.IsVisible(menu, permissions)))
+            {
+                <h2>@group.Name</h2>
+                <div class="kr-links">
+                    @foreach (var item in group.Children!.Where(menu => MenuService.IsVisible(menu, permissions)))
+                    {
+                        <a href="@item.Path">
+                            <RadzenIcon aria-hidden="true" Icon="@item.Icon" />
+                            <span><strong>@item.Name</strong>@item.Description</span>
+                            <RadzenIcon aria-hidden="true" Icon="arrow_forward" />
+                        </a>
+                    }
+                </div>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <header class="kr-hero kr-welcome">
+                <div>
+                    <h1>Welcome to Krafter</h1>
+                    <p>Sign in to manage your account and security settings.</p>
+                    <a href="/login" class="kr-action">Sign in <RadzenIcon aria-hidden="true" Icon="arrow_forward" /></a>
+                </div>
+            </header>
+            <div class="kr-links">
+                <a href="/account/forgot-password">
+                    <RadzenIcon aria-hidden="true" Icon="lock_reset" />
+                    <span><strong>Forgot your password?</strong>Get a reset link by email.</span>
+                    <RadzenIcon aria-hidden="true" Icon="arrow_forward" />
+                </a>
+                <a href="/appearance">
+                    <RadzenIcon aria-hidden="true" Icon="contrast" />
+                    <span><strong>Appearance</strong>Set your theme and text direction.</span>
+                    <RadzenIcon aria-hidden="true" Icon="arrow_forward" />
+                </a>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>

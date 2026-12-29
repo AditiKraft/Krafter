@@ -1,78 +1,46 @@
 @inherits AditiKraft.Krafter.UI.Web.Client.Common.Components.Dialogs.EditorDialogBase
-<RadzenTemplateForm TItem="CreateOrUpdateTenantRequest" Data="@CreateRequest" Submit="@SubmitAsync" @onkeydown="OnEditorKeyDown">
+<ValidatedForm TItem="CreateOrUpdateTenantRequest" Data="@CreateRequest" Submit="@SubmitAsync" @onkeydown="OnEditorKeyDown">
 
-    <FluentValidationValidator Options="@(options => options.IncludeAllRuleSets())" />
     <fieldset disabled="@IsSaving" class="kr-editor-fields">
-    <RadzenStack>
+        <ValidatedField For="@(() => CreateRequest.Name)" Label="Name" Required="true" Context="validation">
+            <RadzenTextBox Immediate="true" Style="width: 100%" @bind-Value="@CreateRequest.Name" Name="Name"
+                           @attributes="validation" />
+        </ValidatedField>
 
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Name" Component="Name" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateRequest.Name" Name="Name" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateRequest.Name)" />
-        </RadzenRow>
+        <ValidatedField For="@(() => CreateRequest.Identifier)" Label="Identifier" Required="true" Context="validation">
+            <RadzenTextBox Style="width: 100%" @bind-Value="@CreateRequest.Identifier" Name="Identifier"
+                           @attributes="validation" spellcheck="false" autocapitalize="none" autocorrect="off" />
+        </ValidatedField>
 
+        <ValidatedField For="@(() => CreateRequest.AdminEmail)" Label="Admin email" Required="true" Context="validation">
+            <RadzenTextBox Style="width: 100%" @bind-Value="@CreateRequest.AdminEmail" Name="AdminEmail"
+                           @attributes="validation" type="email" spellcheck="false" autocorrect="off" inputmode="email" autocapitalize="none" />
+        </ValidatedField>
 
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Identifier" Component="Identifier" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateRequest.Identifier" Name="Identifier" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateRequest.Identifier)" />
-        </RadzenRow>
+        <ValidatedField For="@(() => CreateRequest.ValidUpto)" Label="Expires (your time)" Required="true" Error="@dateError" Context="validation">
+            @if (IsRoot)
+            {
+                <RadzenText>No expiry</RadzenText>
+            }
+            else
+            {
+                <RadzenDatePicker TValue="DateTime?" Name="ValidUpto" InputAttributes="@validation" Style="width: 100%"
+                                  ValueExpression="@(() => CreateRequest.ValidUpto)" Value="CreateRequest.ValidUpto"
+                                  ValueChanged="@ChangeLocalExpiry" ShowTime="true" DateFormat="dd/MM/yyyy HH:mm" />
+            }
+        </ValidatedField>
 
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Admin Email" Component="AdminEmail" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenTextBox Style="width: 100%" @bind-Value="@CreateRequest.AdminEmail" Name="AdminEmail" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateRequest.AdminEmail)" />
-        </RadzenRow>
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Expires (your time)" Component="ValidUpto" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                @if (IsRoot)
-                {
-                    <RadzenText>No expiry</RadzenText>
-                }
-                else
-                {
-                    <RadzenDatePicker TValue="DateTime?" Name="ValidUpto" Style="width: 100%" ShowTime="true"
-                                      DateFormat="dd/MM/yyyy HH:mm" Value="CreateRequest.ValidUpto" ValueChanged="@ChangeLocalExpiry" />
-                }
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateRequest.ValidUpto)" />
-        </RadzenRow>
-
-        <RadzenRow AlignItems="AlignItems.Center">
-            <RadzenColumn Size="12" SizeMD="2">
-                <RadzenLabel Text="Is Active" Component="IsActive" />
-            </RadzenColumn>
-            <RadzenColumn Size="12" SizeMD="10">
-                <RadzenCheckBox @bind-Value="@CreateRequest.IsActive" Name="IsActive" />
-            </RadzenColumn>
-            <ValidationMessage For="@(() => CreateRequest.IsActive)" />
-        </RadzenRow>
-    </RadzenStack>
+        <ValidatedField For="@(() => CreateRequest.IsActive)" Context="validation">
+            <div class="kr-check">
+                <RadzenCheckBox @bind-Value="@CreateRequest.IsActive" Name="IsActive" InputAttributes="@validation" />
+                <RadzenLabel Text="Active" Component="IsActive" />
+            </div>
+        </ValidatedField>
     </fieldset>
-    @if (dateError is not null)
-    {
-        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">@dateError</RadzenAlert>
-    }
-    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" Gap="0.5rem"
-                 Class="rz-mt-4 rz-mb-2">
+    <div class="kr-editor-actions">
         <RadzenButton ButtonType="ButtonType.Submit" IsBusy="IsSaving" Disabled="@(IsSaving || dateError is not null)"
-                      Size="ButtonSize.Small" Icon="save" Text="Save" />
-        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat" Size="ButtonSize.Small" Icon="cancel"
+                      Text="Save" />
+        <RadzenButton ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
                       Text="Cancel" Disabled="@IsSaving" Click="@Cancel" />
-    </RadzenStack>
-</RadzenTemplateForm>
+    </div>
+</ValidatedForm>

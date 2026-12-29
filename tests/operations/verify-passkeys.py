@@ -104,6 +104,39 @@ def verify_google_completion(page, origin, email, password):
     expect(page.get_by_role("heading", name="Your passkeys", exact=True)).to_be_visible()
 
 
+def assert_passkey_login(page, url, mfa):
+    # Chromium can discard a response before Playwright reads its body. For MFA,
+    # inspect this one response at receipt and pass it to the browser unchanged.
+    captured = {}
+    session = page.context.new_cdp_session(page) if mfa else None
+
+    def read_response(event):
+        request = {"requestId": event["requestId"]}
+        try:
+            if event.get("responseStatusCode") == 200:
+                captured.update(session.send("Fetch.getResponseBody", request))
+        finally:
+            session.send("Fetch.continueRequest", request)
+
+    try:
+        if session:
+            session.once("Fetch.requestPaused", read_response)
+            session.send("Fetch.enable", {"patterns": [{"urlPattern": url, "requestStage": "Response"}]})
+        with page.expect_response(url) as primary:
+            page.get_by_role("button", name=re.compile(r"Sign in with a passkey$")).click()
+        require(primary.value.ok, "Passkey assertion failed.")
+    finally:
+        if session:
+            session.detach()
+
+    if mfa:
+        require(captured.get("body"), "Missing passkey challenge response.")
+        body = captured["body"]
+        pending = json.loads(base64.b64decode(body) if captured["base64Encoded"] else body)["data"]
+        require(pending.get("requiresTwoFactor") and (pending.get("challenge") or {}).get("id")
+                and pending.get("tokens") is None, "Passkey login must return only an MFA challenge.")
+
+
 def verify(page, origin, email, password, mfa=False):
     name = "Browser test " + uuid4().hex[:8]
     renamed = name + " renamed"
@@ -153,13 +186,8 @@ def verify(page, origin, email, password, mfa=False):
     page.goto(login)
     page.locator("#webassembly-loading-spinner").wait_for(state="hidden")
     before = credential_state(page)
-    with page.expect_response(origin + "/api/passkeys/login") as primary:
-        page.get_by_role("button", name=re.compile(r"Sign in with a passkey$")).click()
-    require(primary.value.ok, "Passkey assertion failed.")
+    assert_passkey_login(page, origin + "/api/passkeys/login", mfa)
     if mfa:
-        pending = primary.value.json()["data"]
-        require(pending.get("requiresTwoFactor") and (pending.get("challenge") or {}).get("id")
-                and pending.get("tokens") is None, "Passkey login must return only an MFA challenge.")
         verification = page.get_by_label("Verification or recovery code", exact=True)
         expect(verification).to_be_visible()
         expect(page).to_have_url(login)

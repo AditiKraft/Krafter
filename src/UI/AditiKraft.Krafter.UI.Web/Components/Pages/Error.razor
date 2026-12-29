@@ -5,31 +5,18 @@
 @attribute [ExcludeFromInteractiveRouting]
 @layout AditiKraft.Krafter.UI.Web.Components.Layout.ErrorLayout
 
-<PageTitle>Error</PageTitle>
-
-<div style="display: flex; align-items: center; justify-content: center; min-height: 80vh; padding: 2rem;">
-    <div style="text-align: center; max-width: 500px;">
-        <RadzenIcon Icon="error_outline" Style="font-size: 5rem; color: var(--rz-danger);" />
-        <RadzenText TextStyle="TextStyle.DisplayH4" TagName="TagName.H1" class="rz-mt-4" Style="color: var(--rz-danger);">
-            Something went wrong
-        </RadzenText>
-        <RadzenText TextStyle="TextStyle.Body1" class="rz-mt-2" Style="color: var(--rz-text-secondary-color);">
-            An unexpected error occurred while processing your request. Please try again.
-        </RadzenText>
-
-        @if (ShowRequestId)
-        {
-            <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-4" Style="color: var(--rz-text-disabled-color);">
-                Request ID: @RequestId
-            </RadzenText>
-        }
-
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" Gap="1rem" class="rz-mt-6">
-            <a href="/" data-enhance-nav="false" class="rz-button rz-button-md rz-primary">Go Home</a>
-            <a href="@RetryUrl" data-enhance-nav="false" class="rz-button rz-button-md rz-light">Try Again</a>
-        </RadzenStack>
-    </div>
-</div>
+<PageTitle>Something went wrong · Krafter</PageTitle>
+<main class="kr-message">
+    <RadzenIcon Icon="error_outline" aria-hidden="true" />
+    <h1>Something went wrong</h1>
+    <p>Try loading the page again. If the problem continues, contact support.</p>
+    @if (ShowRequestId)
+    {
+        <p><small>Request ID: @RequestId</small></p>
+    }
+    <a href="/" data-enhance-nav="false" class="kr-action">Return home</a>
+    <a href="@RetryUrl" data-enhance-nav="false" class="kr-action">Try again</a>
+</main>
 
 @code {
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
