@@ -973,7 +973,7 @@ h1:focus {
 
 .kr-shell :is(a, button, input, [tabindex="0"]):focus-visible,
 .rz-dialog :is(button, input, [tabindex="0"]):focus-visible {
-    outline: var(--rz-outline-focus);
+    outline: 2px solid var(--kr-focus);
     outline-offset: 2px;
 }
 

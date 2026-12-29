@@ -4,8 +4,7 @@
 @inherits LayoutComponentBase
 
 <button type="button" class="kr-skip" inert="@_mobileOpen" @onclick="() => _main.FocusAsync().AsTask()">Skip to content</button>
-@* RadzenPanelMenu stops keydown propagation. Listen on keyup so Escape works throughout the drawer. *@
-<div class="kr-shell" @onkeyup="@(_mobileOpen ? EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleKeyAsync) : default)">
+<div class="kr-shell">
     <header class="kr-header">
         <AuthorizeView>
             <button type="button" class="kr-icon-button" aria-label="Toggle navigation" @ref="_menuButton"

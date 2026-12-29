@@ -94,7 +94,7 @@ function observeDialogs(application, overlays) {
                 target.focus();
             } else {
                 const fallback = top?.querySelector('button') ?? application.querySelector('.kr-page-heading button')
-                    ?? application.querySelector('.kr-search input') ?? application.querySelector('main');
+                    ?? application.querySelector('main .kr-search input') ?? application.querySelector('main');
                 fallback?.focus();
             }
         }
@@ -158,8 +158,12 @@ function setupHeader(application, signal) {
             trigger(menu)?.focus();
         }
     }, { signal });
+    // Radzen handles keydown in the drawer. Only send Escape back to Blazor.
+    application.addEventListener('keyup', event => {
+        if (event.key === 'Escape') application.querySelector('.kr-scrim')?.click();
+    }, { signal });
     application.addEventListener('keydown', event => {
-        // In the mobile drawer, keep reverse tabbing inside the Escape handler.
+        // Keep keyboard focus inside the open mobile drawer.
         if (event.key === 'Tab' && event.target.matches(event.shiftKey ? '[aria-controls="navigation"]' : '.kr-scrim')) {
             const next = application.querySelector(event.shiftKey ? '.kr-scrim' : '[aria-controls="navigation"]');
             if (next) {

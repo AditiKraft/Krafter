@@ -57,9 +57,6 @@ public partial class MainLayout(
         await _menuButton.FocusAsync();
     }
 
-    private Task HandleKeyAsync(KeyboardEventArgs args) =>
-        args.Key == "Escape" && _mobileOpen ? CloseMenuAsync() : Task.CompletedTask;
-
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
         _mobileOpen = false;
