@@ -39,7 +39,7 @@ Krafter ships as a `dotnet new` template pack with two hosting models:
 | **Split Host** | `dotnet new krafter -n MyApp` | Separate Backend API + Blazor UI, clearer service boundaries, independent scaling |
 | **Single Host** | `dotnet new krafter-single -n MyApp` | Combined API + UI, simpler deployment, fewer moving parts |
 
-> Always use `-n` to set your project name — it replaces namespaces, folders, and project files throughout the generated solution.
+> Use `-n` to set your project name. Both templates rename the solution and its projects, then restore NuGet packages for the new solution.
 
 <details>
 <summary><strong>When should I choose each variant?</strong></summary>
@@ -249,6 +249,7 @@ The structure below is what you get after running `dotnet new krafter -n MyApp` 
 ```text
 MyApp/
 ├── AGENTS.md                            # AI agent instructions (entry point)
+├── MyApp.slnx                           # Solution for the selected hosting model
 ├── aspire/                              # Aspire orchestration
 │   ├── MyApp.Aspire.AppHost/
 │   └── MyApp.Aspire.ServiceDefaults/
@@ -292,6 +293,8 @@ For detailed feature-by-feature instructions, naming conventions, and backend/UI
 - `src/AditiKraft.Krafter.Backend/`
 - `src/UI/`
 - `src/AditiKraft.Krafter.Contracts/`
+
+The [AI agent test prompts](docs/ai-agent-test-prompts.md) provide sample tasks for checking how an agent follows these conventions.
 
 ### Where to Put Code
 
@@ -355,10 +358,10 @@ The [split-host Compose example](docs/compose.example.yaml) needs PostgreSQL and
 
 ### CI/CD with GitHub Actions
 
-The application workflow builds and tests every push and pull request with read-only repository access. It runs the same `Validate` target as the default local command:
+The application workflow builds and tests every push and pull request with read-only repository access. To run the same `Validate` target locally, install the .NET 10 SDK and run this command from the solution root on Windows, macOS or Linux.
 
 ```bash
-dotnet run --project build/_build.csproj
+dotnet run --project build/_build.csproj -- --configuration Release
 ```
 
 Generated applications contain this validation workflow and their own solution. Configure application publishing and deployment explicitly for your registry and environment. The upstream template publisher and its NuGet credentials are excluded from both generated variants.
@@ -382,7 +385,7 @@ dotnet restore AditiKraft.Krafter.Dev.slnx
 <details>
 <summary><strong>Template repo structure (beyond the generated output)</strong></summary>
 
-The template repository contains extra folders that are **not** included in generated projects:
+The template repository keeps both host variants, their shared solution and the tools for building the template package.
 
 ```text
 AditiKraft.Krafter/                         # Template repo root
@@ -393,13 +396,13 @@ AditiKraft.Krafter/                         # Template repo root
 ├── aspire-single/                          # Single-host Aspire AppHost override
 │   └── AditiKraft.Krafter.Aspire.AppHost/  #   Overlaid into aspire/ during template generation
 ├── AGENTS.md                               # Template developer instructions
-├── AGENTS.split.md                         # Renamed to AGENTS.md in split-host output
-├── AGENTS.single.md                        # Renamed to AGENTS.md in single-host output
-├── AditiKraft.Krafter.Dev.slnx             # All projects (template development)
-├── AditiKraft.Krafter.slnx                 # Split-host solution (template output)
-├── AditiKraft.Krafter.Single.slnx          # Single-host solution (template output)
-├── AditiKraft.Krafter.Templates.csproj     # NuGet template packaging
-└── pack-and-install.cmd                    # Local pack + install helper
+├── build/pack-and-install.cmd              # Local Windows template installer
+├── docs/templates/
+│   ├── AGENTS.split.md                     # Becomes AGENTS.md in split-host output
+│   └── AGENTS.single.md                    # Becomes AGENTS.md in single-host output
+├── AditiKraft.Krafter.Dev.slnx             # Both source hosts
+├── AditiKraft.Krafter.slnx                 # Shared by both generated applications
+└── AditiKraft.Krafter.Templates.csproj     # NuGet template packaging
 ```
 
 </details>
@@ -416,11 +419,17 @@ dotnet run --project aspire-single/AditiKraft.Krafter.Aspire.AppHost/AditiKraft.
 
 Run one source AppHost at a time. Both modes use the same local UI ports, Aspire dashboard ports, and PostgreSQL container name.
 
-To build both source variants, use `dotnet build AditiKraft.Krafter.Dev.slnx`. To build only the source combined host, build `aspire-single/AditiKraft.Krafter.Aspire.AppHost/AditiKraft.Krafter.Aspire.AppHost.csproj`. The `AditiKraft.Krafter.Single.slnx` file describes the paths used after template generation.
+To build both source variants, use `dotnet build AditiKraft.Krafter.Dev.slnx`. To build only the source combined host, build `aspire-single/AditiKraft.Krafter.Aspire.AppHost/AditiKraft.Krafter.Aspire.AppHost.csproj`. Both generated variants use the same solution because the single-host overrides preserve the project paths.
 
 The source single-host AppHost selects `src-single/UI/AditiKraft.Krafter.UI.Web`. Generated single-host projects select the overlaid `src/UI/AditiKraft.Krafter.UI.Web`. Source-only launch profiles and AppHost settings are excluded from the overlays; generated projects keep the shared profiles and settings.
 
 ### Test Template Output Locally
+
+Run the full template checks in an isolated workspace to build and test the source and both generated applications without changing your installed templates.
+
+```bash
+dotnet run --project build/_build.csproj -- --target ValidateTemplates --configuration Release
+```
 
 Template packages and generated applications exclude local settings, environment files, Data Protection key files, and private-key formats (`.pfx`, `.p12`, `.pem`, `.key`). Keep deployment secrets outside the template tree. Use `.cer` or `.crt` for intentionally public certificate examples and `.json.example` for sample local settings.
 
@@ -430,12 +439,20 @@ Packages and generated applications also exclude `.nupkg`/`.snupkg` files and `n
 
 The isolated packaging regression check uses only harmless sentinel files in a temporary template fixture: `python3 tests/operations/verify-template-private-files.py`. It packs twice into that fixture's `nupkg/` directory and checks both archives plus generation from package/source installs. It also checks that generated automation validates the application and excludes upstream publishing files. It uses an isolated template hive without changing your installed templates.
 
+To install the templates locally, run `build\pack-and-install.cmd` on Windows or use the Bash commands below. The Windows helper removes the previous registration before installing the new package.
+
 ```bash
 # Pack the template
-dotnet pack AditiKraft.Krafter.Templates.csproj -o ./nupkg
+dotnet pack AditiKraft.Krafter.Templates.csproj -c Release -o ./nupkg
 
-# Install from local pack
-dotnet new install ./nupkg/AditiKraft.Krafter.Templates.*.nupkg
+# If a previous copy is installed, remove it before reinstalling the same version
+if dotnet new uninstall | grep -Fq 'AditiKraft.Krafter.Templates'; then
+    dotnet new uninstall AditiKraft.Krafter.Templates
+fi
+
+# Install the exact package built above
+version=$(dotnet msbuild AditiKraft.Krafter.Templates.csproj -nologo -getProperty:PackageVersion)
+dotnet new install "./nupkg/AditiKraft.Krafter.Templates.$version.nupkg"
 
 # Create test projects
 dotnet new krafter -n TestApp -o ../TestApp

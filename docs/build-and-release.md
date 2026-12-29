@@ -2,7 +2,7 @@
 
 ## Application validation
 
-Run from the repository root:
+Install the .NET 10 SDK and run the C# build from the repository root on Windows, macOS or Linux.
 
 ```bash
 dotnet run --project build/_build.csproj -- --configuration Release
@@ -16,12 +16,12 @@ The shared server HTTP policy retries safe reads on transient failures. POST, PU
 
 ## Template-repository releases
 
-These targets live in `build/UpstreamRelease.cs`, which is excluded from generated applications along with its branch-selector helper/tests, `.github/workflows/main.yml` and the packaging project. `PackTemplate` and `ValidateTemplates` use `DefaultTemplateVersion` in `build/Build.cs` unless you pass `--template-version`. Keep `PackageVersion` in `AditiKraft.Krafter.Templates.csproj` in sync for standalone `dotnet pack` and `pack-and-install.cmd`. On a push to `main`, CI saves the tested package as the `validated-template` artifact. Publishing still requires an explicit version.
+These targets live in `build/UpstreamRelease.cs`, which is excluded from generated applications along with its branch-selector helper/tests, `.github/workflows/main.yml` and the packaging project. `PackTemplate` and `ValidateTemplates` use `DefaultTemplateVersion` in `build/Build.cs` unless you pass `--template-version`. Keep `PackageVersion` in `AditiKraft.Krafter.Templates.csproj` in sync for standalone `dotnet pack` and the Windows helper `build\pack-and-install.cmd`. On a push to `main`, CI saves the tested package as the `validated-template` artifact. Publishing still requires an explicit version.
 
 | Target | Work performed |
 | --- | --- |
 | `PackTemplate` | Validate both source compositions and the tests, then create the exact versioned package under `nupkg/`. |
-| `ValidateTemplates` | Run `PackTemplate`, install that package into an isolated hive, generate both applications in a temporary directory, and run each generated application's default build/tests. |
+| `ValidateTemplates` | Run `PackTemplate`, install that package into an isolated hive, generate both applications in a temporary directory, check the root instructions and excluded tools, and run each application's default build and tests. |
 | `PublishTemplate` | Run `ValidateTemplates`, then push that exact versioned artifact to NuGet.org. Requires `NuGetPAT`. |
 | `BuildAndPublishDockerImage` | Run `Validate`, log into GHCR, and publish upstream Backend/UI images for the `main` or `dev` branch. Requires `PAT`; accepts `ContainerUser` and `ContainerNamespace`. |
 | `PublishImageAndMakeCallToWebhook` | Publish the validated images, then invoke `DeploymentWebhookUrl`; a failed HTTP status fails the target. |

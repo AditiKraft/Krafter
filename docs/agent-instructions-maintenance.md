@@ -3,8 +3,9 @@
 > **CRITICAL**: AGENTS.md files are LIVING DOCUMENTS that MUST evolve with the codebase.
 
 Use the exact filename `AGENTS.md` for automatic Codex discovery on case-sensitive filesystems.
-The root `AGENTS.split.md` and `AGENTS.single.md` files are template inputs: rename the applicable variant to
-`AGENTS.md` in generated output, excluding the template-developer root instructions and the other variant.
+The template repository stores the generated root instructions in `docs/templates/AGENTS.split.md` and
+`docs/templates/AGENTS.single.md`. Write paths relative to the generated solution root. Each template
+renames its input to `AGENTS.md` and excludes the other input and the template developer instructions.
 Keep nested instruction files and their links consistent in source and both generated applications.
 
 ## When to UPDATE Existing AGENTS.md

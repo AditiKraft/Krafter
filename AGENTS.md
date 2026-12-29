@@ -21,7 +21,7 @@ The template project itself contains both variants. Shared business code lives i
 - Cross-cutting changes: read both Backend and UI guidance, plus the applicable feature instructions.
 - Aspire, Docker, or CI/CD: follow existing `aspire/` and `.github/workflows/` patterns.
 - Template overlays: see section 4 and both `.template.config` directories.
-- Root instruction variants: see section 5 before changing `AGENTS.split.md` or `AGENTS.single.md`.
+- See section 5 before editing the generated root instructions in `docs/templates/`.
 
 
 For URL settings, hosting-mode routing, tenant domains, CORS, or Google callbacks, read [Configure application URLs](docs/url-configuration.md) before changing code or configuration.
@@ -69,8 +69,15 @@ For URL settings, hosting-mode routing, tenant domains, CORS, or Google callback
 ```
 AditiKraft.Krafter/
 ├── AGENTS.md                    ← YOU ARE HERE (template-project version)
-├── AGENTS.split.md              ← Split-host variant (→ AGENTS.md in krafter output)
-├── AGENTS.single.md             ← Single-host variant (→ AGENTS.md in krafter-single output)
+├── build/
+│   ├── Build.cs                 # Application validation
+│   ├── _build.csproj            # Build entry point
+│   └── pack-and-install.cmd     # Windows template installer
+├── docs/
+│   ├── ai-agent-test-prompts.md
+│   └── templates/
+│       ├── AGENTS.split.md      # Root instructions for krafter
+│       └── AGENTS.single.md     # Root instructions for krafter-single
 ├── .template.config/            # Split-host template config
 │   └── template.json
 ├── .template.config-single/     # Single-host template config
@@ -106,10 +113,9 @@ AditiKraft.Krafter/
 │       │   └── appsettings*.json
 │       └── AditiKraft.Krafter.UI.Web.Client/
 │           └── wwwroot/appsettings*.json
-├── AditiKraft.Krafter.slnx      # Split-host solution
-├── AditiKraft.Krafter.Single.slnx # Single-host solution
-├── AditiKraft.Krafter.Templates.csproj
-└── pack-and-install.cmd
+├── AditiKraft.Krafter.Dev.slnx  # Both source hosts
+├── AditiKraft.Krafter.slnx      # Shared solution for both generated apps
+└── AditiKraft.Krafter.Templates.csproj
 ```
 
 The template packaging project keeps its own `Microsoft.TemplateEngine.Tasks` reference. It opts out of central package versions; do not move its floating tool version into the application package list.
@@ -129,16 +135,16 @@ Both configs set `sourceName: "AditiKraft.Krafter"` — the .NET template engine
 
 The single-host template (`krafter-single`) uses four `sources` entries in its `template.json`:
 
-1. **Root (`./` → `./`)** — copies everything except files that will be overlaid, plus excludes `src-single/`, `aspire-single/`, and split-only files (`AditiKraft.Krafter.slnx`). Renames `AditiKraft.Krafter.Single.slnx` → `AditiKraft.Krafter.slnx`.
+1. **Root (`./` → `./`)** copies the shared solution and application files. It excludes the overlay directories, the files they replace, split-only Backend startup and settings, and template development tools.
 2. **UI.Web overlay** (`src-single/UI/AditiKraft.Krafter.UI.Web/` → `src/UI/AditiKraft.Krafter.UI.Web/`) — replaces `Program.cs`, `.csproj`, and `appsettings*.json` with the combined-host versions.
 3. **WASM wwwroot overlay** (`src-single/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/` → `src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/`) — replaces `appsettings.json` and `appsettings.Development.json` (contains public non-URL settings; browser URLs come from the UI host).
 4. **Aspire overlay** (`aspire-single/AditiKraft.Krafter.Aspire.AppHost/` → `aspire/AditiKraft.Krafter.Aspire.AppHost/`) — replaces `Program.cs` and `.csproj` to register a single combined app resource instead of two separate ones.
 
-The split-host template (`krafter`) simply excludes `src-single/`, `aspire-single/`, and `AditiKraft.Krafter.Single.slnx` — no overlays needed.
+The split-host template (`krafter`) excludes `src-single/` and `aspire-single/`. Both templates use `AditiKraft.Krafter.slnx` as their primary output because the overlays preserve all project paths.
 
 The source single-host AppHost selects the `src-single` UI project when it exists; generated projects select `src/UI`. Source-only launch profiles and AppHost settings are physical files because Aspire reads them from each project directory. Keep these copies aligned with the shared files in `src/UI` and `aspire`. The overlay sources exclude these support files, so generated projects retain the shared root copies.
 
-`AditiKraft.Krafter.Single.slnx` describes generated paths. In the source repository, build `AditiKraft.Krafter.Dev.slnx` or the exact `aspire-single` AppHost project to verify the combined host.
+In the source repository, build `AditiKraft.Krafter.Dev.slnx` or the exact `aspire-single` AppHost project to verify the combined host.
 
 ### 4.3 Overlay Rule
 
@@ -148,13 +154,13 @@ In generated single-host projects, `UI.Web` owns the server configuration. Exclu
 
 ## 5. AGENTS.md Variant Strategy
 
-Three root-level AGENTS.md files ensure correct AI instructions per context:
+Each template places its own instructions at the generated solution root. Paths in both input files are relative to that root.
 
 | File | Audience | Shipped in template output? |
 |------|----------|----------------------------|
 | `AGENTS.md` | Template developers working on this repo | **No** — excluded by both template configs |
-| `AGENTS.split.md` | Users of generated split-host projects | **Yes** — renamed to `AGENTS.md` via template rename in `krafter` output |
-| `AGENTS.single.md` | Users of generated single-host projects | **Yes** — renamed to `AGENTS.md` via template rename in `krafter-single` output |
+| `docs/templates/AGENTS.split.md` | Users of generated split-host projects | **Yes** — renamed to `AGENTS.md` via template rename in `krafter` output |
+| `docs/templates/AGENTS.single.md` | Users of generated single-host projects | **Yes** — renamed to `AGENTS.md` via template rename in `krafter-single` output |
 
 All **14 sub-level AGENTS.md files** (inside `src/`) are mode-agnostic and ship identically in both template outputs. Only the root-level file differs per hosting variant.
 
@@ -189,9 +195,14 @@ dotnet test tests/AditiKraft.Krafter.Tests/AditiKraft.Krafter.Tests.csproj
 # Database migrations
 dotnet ef migrations add <Name> --project src/AditiKraft.Krafter.Backend --context ApplicationDbContext
 
-# Pack and install templates
-pack-and-install.cmd
+# Restore, build and test with the .NET 10 SDK
+dotnet run --project build/_build.csproj -- --configuration Release
+
+# Also pack and verify both generated apps in isolation
+dotnet run --project build/_build.csproj -- --target ValidateTemplates --configuration Release
 ```
+
+On Windows, run `build\pack-and-install.cmd` from the repository root to install both templates locally.
 
 ## 8. Commit Convention
 ```
@@ -219,7 +230,7 @@ Ask user approval before creating new instruction files. Prefer updating existin
 See [architecture guidelines](docs/architecture-guidelines.md) for operation cohesion, shared invariants, and validation.
 
 ---
-Last Updated: 2026-11-08
+Last Updated: 2026-12-29
 Verified Against: Directory.Packages.props, AditiKraft.Krafter.Dev.slnx, .template.config/template.json, .template.config-single/template.json, docs/architecture-guidelines.md, docs/agent-instructions-maintenance.md
 ---
 
