@@ -58,9 +58,9 @@
             ".github/workflows/main.yml",
             ".github/workflows/publish-images.yml",
             "AditiKraft.Krafter.Dev.slnx",
-            "pack-and-install.cmd",
+            "build/pack-and-install.cmd",
             "AGENTS.md",
-            "AGENTS.split.md",
+            "docs/templates/AGENTS.split.md",
             "src/AditiKraft.Krafter.Backend/Program.cs",
             "src/AditiKraft.Krafter.Backend/appsettings*.json",
             "src/UI/AditiKraft.Krafter.UI.Web/Program.cs",
@@ -71,15 +71,13 @@
             "src/UI/AditiKraft.Krafter.UI.Web.Client/wwwroot/appsettings.Development.json",
             "aspire/AditiKraft.Krafter.Aspire.AppHost/Program.cs",
             "aspire/AditiKraft.Krafter.Aspire.AppHost/AditiKraft.Krafter.Aspire.AppHost.csproj",
-            "AditiKraft.Krafter.slnx",
             "src-single/**",
             "aspire-single/**"
           ]
         }
       ],
       "rename": {
-        "AditiKraft.Krafter.Single.slnx": "AditiKraft.Krafter.slnx",
-        "AGENTS.single.md": "AGENTS.md"
+        "docs/templates/AGENTS.single.md": "AGENTS.md"
       }
     },
     {
@@ -165,6 +163,9 @@
         }
       ]
     }
+  ],
+  "primaryOutputs": [
+    { "path": "AditiKraft.Krafter.slnx" }
   ],
   "postActions": [
     {
